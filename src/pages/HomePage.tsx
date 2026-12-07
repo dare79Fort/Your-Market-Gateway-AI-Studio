@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Scale, ShieldCheck, BookOpen, Globe } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
-import { apiGet, YMG_IMAGES, formatAdmissionLabel, formatEligibilityLabel, statusColorClass } from '../lib/api';
+import { apiGet, asArray, YMG_IMAGES, formatAdmissionLabel, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { EditorialImage } from '../components/EditorialImage';
 import { BrokerLogo } from '../components/BrokerLogo';
 
@@ -36,18 +36,22 @@ export function HomePage() {
   const [loadingBrokers, setLoadingBrokers] = useState(true);
 
   useEffect(() => {
-    apiGet<Stats>('/api/public/stats').then(setStats).catch(() => {});
-    apiGet<{ articles: any[] }>('/api/public/education')
-      .then((res) => setArticles(res.articles.slice(0, 3)))
+    apiGet<Stats>('/api/public/stats')
+      .then((res) => {
+        if (typeof res?.brokersPublished === 'number') setStats(res);
+      })
       .catch(() => {});
+    apiGet<{ articles?: any[] }>('/api/public/education')
+      .then((res) => setArticles(asArray(res?.articles).slice(0, 3)))
+      .catch(() => setArticles([]));
   }, []);
 
   useEffect(() => {
     setLoadingBrokers(true);
-    apiGet<{ brokers: any[] }>(
+    apiGet<{ brokers?: any[] }>(
       `/api/public/brokers?country=${encodeURIComponent(selectedCountry)}&onlyVerifiedForCountry=true`
     )
-      .then((res) => setLocalBrokers(res.brokers.slice(0, 4)))
+      .then((res) => setLocalBrokers(asArray(res?.brokers).slice(0, 4)))
       .catch(() => setLocalBrokers([]))
       .finally(() => setLoadingBrokers(false));
   }, [selectedCountry]);

@@ -1,0 +1,364 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import worker from '../worker/index.ts';
+import type { D1Database, D1PreparedStatement, WorkerEnv } from '../worker/db.ts';
+
+// Faithfully mimics Cloudflare D1's async prepare/bind/first/all/run/batch API
+// including D1's strict rejection of `undefined` bind parameters.
+function createMockD1(sqlite: Database.Database): D1Database {
+  function makeStmt(query: string, boundParams: unknown[] = []): D1PreparedStatement {
+    return {
+      bind(...values: unknown[]) {
+        for (const v of values) {
+          if (v === undefined) {
+            throw new TypeError('D1_TYPE_ERROR: Type undefined not supported');
+          }
+        }
+        return makeStmt(query, values);
+      },
+      async first<T = Record<string, unknown>>(colName?: string): Promise<T | null> {
+        const row = sqlite.prepare(query).get(...boundParams) as Record<string, unknown> | undefined;
+        if (!row) return null;
+        if (colName) return (row[colName] as T) ?? null;
+        return row as T;
+      },
+      async all<T = Record<string, unknown>>() {
+        const results = sqlite.prepare(query).all(...boundParams) as T[];
+        return { results, success: true };
+      },
+      async run() {
+        const info = sqlite.prepare(query).run(...boundParams);
+        return {
+          success: true,
+          meta: {
+            changes: info.changes,
+            last_row_id: Number(info.lastInsertRowid),
+          },
+        };
+      },
+    };
+  }
+
+  return {
+    prepare(query: string) {
+      return makeStmt(query);
+    },
+    async batch<T = unknown>(statements: D1PreparedStatement[]): Promise<T[]> {
+      const out: T[] = [];
+      for (const s of statements) {
+        out.push((await s.run()) as T);
+      }
+      return out;
+    },
+  };
+}
+
+const mockAssets: NonNullable<WorkerEnv['ASSETS']> = {
+  async fetch(input: RequestInfo | URL) {
+    const reqUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const { pathname } = new URL(reqUrl);
+    if (pathname === '/broker-logos/ig.svg') {
+      return new Response('<svg></svg>', {
+        status: 200,
+        headers: { 'Content-Type': 'image/svg+xml' },
+      });
+    }
+    return new Response('<!doctype html><html><body><div id="root"></div></body></html>', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+  },
+};
+
+let sqliteDb: Database.Database;
+let workerEnv: WorkerEnv;
+
+test.before(() => {
+  sqliteDb = new Database(':memory:');
+  sqliteDb.pragma('foreign_keys = ON');
+
+  const schemaSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'cloudflare/d1/0001_schema.sql'),
+    'utf8'
+  );
+  const seedSql = fs.readFileSync(
+    path.resolve(process.cwd(), 'cloudflare/d1/0002_seed.sql'),
+    'utf8'
+  );
+
+  // Verify generated D1 SQL contains no BEGIN/COMMIT statements (forbidden in wrangler d1 --file)
+  assert.ok(!/^\s*(BEGIN|COMMIT)\b/im.test(schemaSql), '0001_schema.sql must not contain BEGIN/COMMIT');
+  assert.ok(!/^\s*(BEGIN|COMMIT)\b/im.test(seedSql), '0002_seed.sql must not contain BEGIN/COMMIT');
+
+  sqliteDb.exec(schemaSql);
+  sqliteDb.exec(seedSql);
+
+  workerEnv = {
+    DB: createMockD1(sqliteDb),
+    ASSETS: mockAssets,
+    APP_URL: 'https://yourmarketgateway.com',
+    YMG_SESSION_SECRET: 'test-cloudflare-worker-session-secret-64chars',
+  };
+});
+
+test.after(() => {
+  sqliteDb.close();
+});
+
+async function callWorker(
+  urlPath: string,
+  init: RequestInit = {},
+  customEnv: WorkerEnv = workerEnv
+) {
+  const req = new Request(`https://yourmarketgateway.com${urlPath}`, init);
+  const res = await worker.fetch(req, customEnv);
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // Non-JSON response
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
+test('W1. Graceful 503 JSON when D1 binding is missing + SPA asset routing never swallows /api/*', async () => {
+  const unboundEnv: WorkerEnv = { ASSETS: mockAssets };
+
+  const health = await callWorker('/api/health', {}, unboundEnv);
+  assert.equal(health.status, 200);
+  assert.equal(health.json.databaseBound, false);
+
+  const missingDb = await callWorker('/api/public/jurisdictions', {}, unboundEnv);
+  assert.equal(missingDb.status, 503);
+  assert.ok((missingDb.headers.get('content-type') || '').includes('application/json'));
+  assert.ok(typeof missingDb.json.error === 'string');
+
+  // Unknown API route must return JSON 404 (never index.html)
+  const unknownApi = await callWorker('/api/public/does-not-exist');
+  assert.equal(unknownApi.status, 404);
+  assert.ok((unknownApi.headers.get('content-type') || '').includes('application/json'));
+
+  // Direct SPA routes and static assets serve from ASSETS with security headers
+  const spaRoute = await callWorker('/brokers/ic-markets');
+  assert.equal(spaRoute.status, 200);
+  assert.ok((spaRoute.headers.get('content-type') || '').includes('text/html'));
+  assert.equal(spaRoute.headers.get('x-content-type-options'), 'nosniff');
+
+  const logoAsset = await callWorker('/broker-logos/ig.svg');
+  assert.equal(logoAsset.status, 200);
+  assert.ok((logoAsset.headers.get('content-type') || '').includes('image/svg+xml'));
+});
+
+test('W2. Cloudflare D1 seed preserves all broker research, jurisdictions, comparison, geolocation, and safe defaults', async () => {
+  const stats = await callWorker('/api/public/stats');
+  assert.equal(stats.status, 200);
+  assert.equal(stats.json.globalCommercialActive, false);
+  assert.equal(stats.json.jurisdictionsTotal, 38);
+  assert.equal(stats.json.regulatorsTotal, 39);
+  assert.equal(stats.json.brokersPublished, 95);
+
+  const jurisdictions = await callWorker('/api/public/jurisdictions');
+  assert.equal(jurisdictions.status, 200);
+  assert.ok(Array.isArray(jurisdictions.json.jurisdictions));
+  assert.equal(jurisdictions.json.jurisdictions.length, 38);
+
+  // Cloudflare native edge country header detection
+  const cfNg = await callWorker('/api/public/detect-jurisdiction', {
+    headers: { 'CF-IPCountry': 'NG' },
+  });
+  assert.equal(cfNg.status, 200);
+  assert.equal(cfNg.json.iso2, 'NG');
+  assert.equal(cfNg.json.source, 'edge_header');
+
+  // Regional fallback (France -> Cyprus EU/MiFID II)
+  const cfFr = await callWorker('/api/public/detect-jurisdiction', {
+    headers: { 'CF-IPCountry': 'FR' },
+  });
+  assert.equal(cfFr.status, 200);
+  assert.equal(cfFr.json.iso2, 'CY');
+  assert.equal(cfFr.json.matchType, 'regional');
+
+  // Regulatory compliance: US retail OTC CFDs = 0, UK CFDs >= 5
+  const usCfd = await callWorker('/api/public/brokers?country=US&product=cfds');
+  assert.equal(usCfd.status, 200);
+  assert.equal(usCfd.json.total, 0);
+
+  const ukCfd = await callWorker('/api/public/brokers?country=GB&product=cfds');
+  assert.equal(ukCfd.status, 200);
+  assert.ok(ukCfd.json.total >= 5);
+
+  // Owner referral links preserved on D1
+  const icm = await callWorker('/api/public/brokers/ic-markets?country=AU');
+  assert.equal(icm.status, 200);
+  assert.equal(icm.json.broker.official_website, 'https://ic.com/?camp=26058');
+
+  const tm = await callWorker('/api/public/brokers/tickmill?country=GB');
+  assert.equal(tm.status, 200);
+  assert.equal(tm.json.broker.official_website, 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
+
+  const bbm = await callWorker('/api/public/brokers/blueberry-markets?country=AU');
+  assert.equal(bbm.status, 200);
+  assert.equal(bbm.json.broker.official_website, 'https://portal.blueberrymarkets.com/rc/6gklvo990h');
+
+  // Side-by-side comparison
+  const cmp = await callWorker('/api/public/compare?brokers=ig,interactive-brokers,pepperstone&country=GB');
+  assert.equal(cmp.status, 200);
+  assert.equal(cmp.json.brokers.length, 3);
+  assert.equal(cmp.json.jurisdiction.iso2, 'GB');
+
+  // Commercial referral redirect strictly blocked (403) by default
+  const blockedRef = await callWorker('/api/referrals/go/pp-uk-fx-research');
+  assert.equal(blockedRef.status, 403);
+  assert.equal(blockedRef.json.commercialEligible, false);
+
+  // SEO sitemap & robots.txt use APP_URL
+  const sitemap = await callWorker('/sitemap.xml');
+  assert.equal(sitemap.status, 200);
+  assert.ok(sitemap.text.includes('https://yourmarketgateway.com/brokers/ig'));
+
+  const robots = await callWorker('/robots.txt');
+  assert.equal(robots.status, 200);
+  assert.ok(robots.text.includes('Sitemap: https://yourmarketgateway.com/sitemap.xml'));
+});
+
+test('W3. Cloudflare Worker mandatory production bootstrap protection, Web-Crypto PBKDF2 auth, RBAC, and wrangler config', async () => {
+  // Verify wrangler.jsonc matches target Worker and D1 database binding
+  const wranglerConfig = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'wrangler.jsonc'), 'utf8')
+  );
+  assert.equal(wranglerConfig.name, 'your-market-gateway-ai-studio');
+  assert.equal(wranglerConfig.vars.APP_URL, 'https://yourmarketgateway.com');
+  assert.equal(wranglerConfig.d1_databases[0].binding, 'DB');
+  assert.equal(wranglerConfig.d1_databases[0].database_name, 'your-market-gateway-db');
+  assert.equal(wranglerConfig.d1_databases[0].database_id, '7c45c40f-c069-4f1f-88d8-30d6390cfec4');
+
+  // Public contact form
+  const contact = await callWorker('/api/public/contact', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Compliance Reviewer',
+      email: 'reviewer@example.com',
+      subject: 'Production D1 verification',
+      country_code: 'GB',
+      message: 'Testing Cloudflare Worker D1 contact persistence cleanly.',
+    }),
+  });
+  assert.equal(contact.status, 201);
+
+  // Admin overview blocked without token
+  const unauth = await callWorker('/api/admin/overview');
+  assert.equal(unauth.status, 401);
+
+  // Fail-closed in production: when neither YMG_ADMIN_BOOTSTRAP_SECRET nor YMG_ADMIN_PASSCODE is set,
+  // unauthorised public visitors CANNOT create the initial admin account.
+  const lockedStatus = await callWorker('/api/admin/auth/status');
+  assert.equal(lockedStatus.json.requiresSetup, false);
+  assert.equal(lockedStatus.json.bootstrapLocked, true);
+
+  const blockedPublicBoot = await callWorker('/api/admin/auth/bootstrap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'attacker@example.com',
+      displayName: 'Unauthorised Visitor',
+      password: 'AttackerPassword!2026',
+      bootstrapSecret: 'guessed-secret',
+    }),
+  });
+  assert.equal(blockedPublicBoot.status, 403);
+
+  // Configure server-side bootstrap secret for owner initialisation
+  const bootstrapEnv: WorkerEnv = {
+    ...workerEnv,
+    YMG_ADMIN_BOOTSTRAP_SECRET: 'owner-one-time-bootstrap-secret-9988',
+  };
+
+  const statusReady = await callWorker('/api/admin/auth/status', {}, bootstrapEnv);
+  assert.equal(statusReady.json.requiresSetup, true);
+  assert.equal(statusReady.json.bootstrapSecretRequired, true);
+  assert.equal(statusReady.json.bootstrapLocked, false);
+
+  // Wrong bootstrap secret rejected with 403
+  const wrongSecretBoot = await callWorker(
+    '/api/admin/auth/bootstrap',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'intruder@example.com',
+        displayName: 'Intruder',
+        password: 'IntruderPassword!2026',
+        bootstrapSecret: 'wrong-secret',
+      }),
+    },
+    bootstrapEnv
+  );
+  assert.equal(wrongSecretBoot.status, 403);
+
+  // Correct bootstrap secret succeeds once and permanently locks bootstrap
+  const boot = await callWorker(
+    '/api/admin/auth/bootstrap',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'owner@yourmarketgateway.com',
+        displayName: 'YMG Owner',
+        password: 'CloudflareWorkerStrongPass!2026',
+        bootstrapSecret: 'owner-one-time-bootstrap-secret-9988',
+      }),
+    },
+    bootstrapEnv
+  );
+  assert.equal(boot.status, 201);
+  assert.ok(boot.json.token.length >= 64);
+
+  // Second bootstrap rejected with 409 even with the valid bootstrap secret
+  const boot2 = await callWorker(
+    '/api/admin/auth/bootstrap',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'intruder2@example.com',
+        displayName: 'Intruder 2',
+        password: 'AnotherStrongPassword!2026',
+        bootstrapSecret: 'owner-one-time-bootstrap-secret-9988',
+      }),
+    },
+    bootstrapEnv
+  );
+  assert.equal(boot2.status, 409);
+
+  // Login with PBKDF2 password works
+  const login = await callWorker('/api/admin/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'owner@yourmarketgateway.com',
+      password: 'CloudflareWorkerStrongPass!2026',
+    }),
+  });
+  assert.equal(login.status, 200);
+  const token = login.json.token;
+
+  // Authenticated admin overview & logical backup
+  const overview = await callWorker('/api/admin/overview', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(overview.status, 200);
+  assert.equal(overview.json.quality.globalCommercialEnabled, false);
+  assert.equal(overview.json.quality.unreadContacts, 1);
+
+  const backup = await callWorker('/api/admin/backup', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  assert.equal(backup.status, 201);
+  assert.ok(backup.json.sizeBytes > 10000);
+});

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "your-market-gateway-ai-studio",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-03-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/sitemap.xml",
+      "/robots.txt"
+    ]
+  },
+  "vars": {
+    "APP_URL": "https://yourmarketgateway.com"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "your-market-gateway-db",
+      "database_id": "7c45c40f-c069-4f1f-88d8-30d6390cfec4"
+    }
+  ]
+}

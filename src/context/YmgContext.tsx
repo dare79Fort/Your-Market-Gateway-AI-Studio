@@ -27,6 +27,10 @@ export interface AdminUserSession {
 
 interface YmgContextValue {
   jurisdictions: JurisdictionSummary[];
+  jurisdictionsLoading: boolean;
+  apiUnavailable: boolean;
+  apiError: string | null;
+  retryDataLoad: () => void;
   selectedCountry: string;
   setSelectedCountry: (iso2: string) => void;
   selectedJurisdictionObj: JurisdictionSummary | null;
@@ -54,6 +58,11 @@ const YmgContext = createContext<YmgContextValue | null>(null);
 
 export function YmgProvider({ children }: { children: React.ReactNode }) {
   const [jurisdictions, setJurisdictions] = useState<JurisdictionSummary[]>([]);
+  const [jurisdictionsLoading, setJurisdictionsLoading] = useState<boolean>(true);
+  const [apiUnavailable, setApiUnavailable] = useState<boolean>(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState<number>(0);
+
   const storedManual = getStoredManualJurisdiction();
   const manualOverrideRef = useRef<boolean>(Boolean(storedManual));
   const [selectedCountry, setSelectedCountryState] = useState<string>(
@@ -76,11 +85,45 @@ export function YmgProvider({ children }: { children: React.ReactNode }) {
     setSelectedCountryState(normalized);
   }, []);
 
-  useEffect(() => {
-    apiGet<{ jurisdictions: JurisdictionSummary[] }>('/api/public/jurisdictions')
-      .then((res) => setJurisdictions(res.jurisdictions))
-      .catch(() => {});
+  const retryDataLoad = useCallback(() => {
+    setReloadTick((n) => n + 1);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setJurisdictionsLoading(true);
+    apiGet<{ jurisdictions?: JurisdictionSummary[] }>('/api/public/jurisdictions')
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res?.jurisdictions) ? res.jurisdictions : null;
+        if (!list) {
+          setJurisdictions([]);
+          setApiUnavailable(true);
+          setApiError('Unable to load the jurisdictions directory from the data service.');
+          return;
+        }
+        setJurisdictions(list);
+        setApiUnavailable(false);
+        setApiError(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setJurisdictions([]);
+        setApiUnavailable(true);
+        setApiError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Unable to reach the research database service.'
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setJurisdictionsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadTick]);
 
   useEffect(() => {
     if (manualOverrideRef.current) return;
@@ -98,7 +141,7 @@ export function YmgProvider({ children }: { children: React.ReactNode }) {
     )
       .then((res) => {
         if (cancelled || manualOverrideRef.current) return;
-        if (res.iso2 && /^[A-Z]{2}$/.test(res.iso2)) {
+        if (res?.iso2 && /^[A-Z]{2}$/.test(res.iso2)) {
           setSelectedCountryState(res.iso2);
         }
       })
@@ -107,10 +150,11 @@ export function YmgProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadTick]);
 
+  const safeJurisdictions = Array.isArray(jurisdictions) ? jurisdictions : [];
   const selectedJurisdictionObj =
-    jurisdictions.find((j) => j.iso2 === selectedCountry) || null;
+    safeJurisdictions.find((j) => j.iso2 === selectedCountry) || null;
 
   const toggleCompareSlug = (slug: string) => {
     setCompareSlugs((prev) => {
@@ -134,7 +178,11 @@ export function YmgProvider({ children }: { children: React.ReactNode }) {
   return (
     <YmgContext.Provider
       value={{
-        jurisdictions,
+        jurisdictions: safeJurisdictions,
+        jurisdictionsLoading,
+        apiUnavailable,
+        apiError,
+        retryDataLoad,
         selectedCountry,
         setSelectedCountry,
         selectedJurisdictionObj,

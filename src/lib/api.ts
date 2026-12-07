@@ -1,19 +1,74 @@
+import heroArchitecture from '../assets/images/ymg_hero_architecture_1796635586632.jpg';
+import regulatoryInstitution from '../assets/images/ymg_regulatory_institution_1796635586716.jpg';
+import educationDesk from '../assets/images/ymg_education_desk_1796635587982.jpg';
+import globalMarkets from '../assets/images/ymg_global_markets_1796635588955.jpg';
+
 export const YMG_IMAGES = {
-  heroArchitecture: '/src/assets/images/ymg_hero_architecture_1796635586632.jpg',
-  regulatoryInstitution: '/src/assets/images/ymg_regulatory_institution_1796635586716.jpg',
-  educationDesk: '/src/assets/images/ymg_education_desk_1796635587982.jpg',
-  globalMarkets: '/src/assets/images/ymg_global_markets_1796635588955.jpg',
+  heroArchitecture,
+  regulatoryInstitution,
+  educationDesk,
+  globalMarkets,
 } as const;
+
+export class ApiError extends Error {
+  status: number;
+  isNonJsonResponse: boolean;
+
+  constructor(message: string, status = 0, isNonJsonResponse = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.isNonJsonResponse = isNonJsonResponse;
+  }
+}
+
+export function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+async function parseJsonResponse<T>(res: Response, url: string): Promise<T> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json') || contentType.includes('+json');
+
+  if (!isJson) {
+    throw new ApiError(
+      `The data service for ${url} returned an unexpected non-JSON response (${res.status}).`,
+      res.status,
+      true
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await res.json();
+  } catch {
+    throw new ApiError(
+      `The data service for ${url} returned malformed JSON (${res.status}).`,
+      res.status,
+      true
+    );
+  }
+
+  if (!res.ok) {
+    const errMsg =
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : `Request failed (${res.status})`;
+    throw new ApiError(errMsg, res.status, false);
+  }
+
+  if (data === null || typeof data !== 'object') {
+    throw new ApiError(`Unexpected empty payload from ${url}.`, res.status, false);
+  }
+
+  return data as T;
+}
 
 export async function apiGet<T>(url: string, token?: string | null): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(url, { headers });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
-  }
-  return data as T;
+  return parseJsonResponse<T>(res, url);
 }
 
 export async function apiSend<T>(
@@ -32,11 +87,7 @@ export async function apiSend<T>(
     headers,
     body: JSON.stringify(body),
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
-  }
-  return data as T;
+  return parseJsonResponse<T>(res, url);
 }
 
 export function formatAdmissionLabel(status: string): string {

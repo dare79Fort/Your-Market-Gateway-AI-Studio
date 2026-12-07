@@ -20,7 +20,7 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { apiGet, apiSend, statusColorClass } from '../lib/api';
+import { apiGet, apiSend, asArray, statusColorClass } from '../lib/api';
 import { usePageMeta, useYmg, type AdminUserSession } from '../context/YmgContext';
 
 type AdminTab =
@@ -36,6 +36,8 @@ type AdminTab =
 
 interface AuthStatus {
   requiresSetup: boolean;
+  bootstrapSecretRequired?: boolean;
+  bootstrapLocked?: boolean;
   envPasscodeConfigured: boolean;
   hasAdminUsers: boolean;
 }
@@ -61,6 +63,7 @@ export function AdminDashboardPage() {
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [bootstrapSecret, setBootstrapSecret] = useState('');
 
   // Console state
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -175,8 +178,18 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     apiGet<AuthStatus>('/api/admin/auth/status')
-      .then(setAuthStatus)
-      .catch(() => setAuthStatus({ requiresSetup: false, envPasscodeConfigured: false, hasAdminUsers: true }));
+      .then((res) => {
+        if (typeof res?.requiresSetup === 'boolean') {
+          setAuthStatus(res);
+        } else {
+          setAuthStatus({ requiresSetup: false, envPasscodeConfigured: false, hasAdminUsers: true });
+          notify('err', 'Admin authentication service returned an unexpected response.');
+        }
+      })
+      .catch((err: any) => {
+        setAuthStatus({ requiresSetup: false, envPasscodeConfigured: false, hasAdminUsers: true });
+        notify('err', err?.message || 'Unable to reach the admin authentication service.');
+      });
   }, []);
 
   const loadTab = useCallback(
@@ -189,64 +202,70 @@ export function AdminDashboardPage() {
           setOverview(data);
         } else if (tab === 'brokers') {
           const [bRes, eRes, jRes, rRes] = await Promise.all([
-            apiGet<{ brokers: any[] }>('/api/admin/brokers', adminToken),
-            apiGet<{ entities: any[] }>('/api/admin/entities', adminToken),
-            apiGet<{ jurisdictions: any[] }>('/api/admin/jurisdictions', adminToken),
-            apiGet<{ regulators: any[] }>('/api/public/regulators'),
+            apiGet<{ brokers?: any[] }>('/api/admin/brokers', adminToken),
+            apiGet<{ entities?: any[] }>('/api/admin/entities', adminToken),
+            apiGet<{ jurisdictions?: any[] }>('/api/admin/jurisdictions', adminToken),
+            apiGet<{ regulators?: any[] }>('/api/public/regulators'),
           ]);
-          setBrokers(bRes.brokers);
-          setEntities(eRes.entities);
-          setJurisdictions(jRes.jurisdictions);
-          setRegulators(rRes.regulators);
+          setBrokers(asArray(bRes?.brokers));
+          setEntities(asArray(eRes?.entities));
+          setJurisdictions(asArray(jRes?.jurisdictions));
+          setRegulators(asArray(rRes?.regulators));
         } else if (tab === 'jurisdictions') {
-          const jRes = await apiGet<{ jurisdictions: any[] }>('/api/admin/jurisdictions', adminToken);
-          setJurisdictions(jRes.jurisdictions);
+          const jRes = await apiGet<{ jurisdictions?: any[] }>('/api/admin/jurisdictions', adminToken);
+          setJurisdictions(asArray(jRes?.jurisdictions));
         } else if (tab === 'evidence') {
           const [evRes, bRes, jRes] = await Promise.all([
-            apiGet<{ evidence: any[] }>('/api/admin/evidence', adminToken),
-            apiGet<{ brokers: any[] }>('/api/admin/brokers', adminToken),
-            apiGet<{ jurisdictions: any[] }>('/api/admin/jurisdictions', adminToken),
+            apiGet<{ evidence?: any[] }>('/api/admin/evidence', adminToken),
+            apiGet<{ brokers?: any[] }>('/api/admin/brokers', adminToken),
+            apiGet<{ jurisdictions?: any[] }>('/api/admin/jurisdictions', adminToken),
           ]);
-          setEvidence(evRes.evidence);
-          setBrokers(bRes.brokers);
-          setJurisdictions(jRes.jurisdictions);
+          setEvidence(asArray(evRes?.evidence));
+          setBrokers(asArray(bRes?.brokers));
+          setJurisdictions(asArray(jRes?.jurisdictions));
         } else if (tab === 'commercial') {
           const [affRes, actRes] = await Promise.all([
-            apiGet<{ programmes: any[]; links: any[] }>('/api/admin/affiliates', adminToken),
+            apiGet<{ programmes?: any[]; links?: any[] }>('/api/admin/affiliates', adminToken),
             apiGet('/api/admin/activation', adminToken),
           ]);
-          setAffiliates(affRes);
+          setAffiliates({
+            programmes: asArray(affRes?.programmes),
+            links: asArray(affRes?.links),
+          });
           setActivation(actRes);
         } else if (tab === 'reports') {
           const [repRes, bRes] = await Promise.all([
-            apiGet<{ clickBreakdown: any[]; partnerReports: any[] }>('/api/admin/commercial-reports', adminToken),
-            apiGet<{ brokers: any[] }>('/api/admin/brokers', adminToken),
+            apiGet<{ clickBreakdown?: any[]; partnerReports?: any[] }>('/api/admin/commercial-reports', adminToken),
+            apiGet<{ brokers?: any[] }>('/api/admin/brokers', adminToken),
           ]);
-          setReports(repRes);
-          setBrokers(bRes.brokers);
+          setReports({
+            clickBreakdown: asArray(repRes?.clickBreakdown),
+            partnerReports: asArray(repRes?.partnerReports),
+          });
+          setBrokers(asArray(bRes?.brokers));
         } else if (tab === 'education') {
-          const eduRes = await apiGet<{ articles: any[] }>('/api/admin/education', adminToken);
-          setArticles(eduRes.articles);
+          const eduRes = await apiGet<{ articles?: any[] }>('/api/admin/education', adminToken);
+          setArticles(asArray(eduRes?.articles));
         } else if (tab === 'governance') {
           const tasks: Promise<void>[] = [];
           if (adminUser?.role === 'super_admin') {
             tasks.push(
-              apiGet<{ users: any[] }>('/api/admin/users', adminToken)
-                .then((r) => setUsers(r.users))
+              apiGet<{ users?: any[] }>('/api/admin/users', adminToken)
+                .then((r) => setUsers(asArray(r?.users)))
                 .catch(() => {})
             );
           }
           if (adminUser && ['super_admin', 'compliance'].includes(adminUser.role)) {
             tasks.push(
-              apiGet<{ logs: any[] }>('/api/admin/audit-logs', adminToken)
-                .then((r) => setAuditLogs(r.logs))
+              apiGet<{ logs?: any[] }>('/api/admin/audit-logs', adminToken)
+                .then((r) => setAuditLogs(asArray(r?.logs)))
                 .catch(() => {})
             );
           }
           if (adminUser && ['super_admin', 'editor', 'compliance'].includes(adminUser.role)) {
             tasks.push(
-              apiGet<{ contacts: any[] }>('/api/admin/contacts', adminToken)
-                .then((r) => setContacts(r.contacts))
+              apiGet<{ contacts?: any[] }>('/api/admin/contacts', adminToken)
+                .then((r) => setContacts(asArray(r?.contacts)))
                 .catch(() => {})
             );
           }
@@ -272,14 +291,25 @@ export function AdminDashboardPage() {
     setAuthError('');
     setAuthLoading(true);
     try {
+      const payload: Record<string, string> = { email, displayName, password };
+      if (authStatus?.bootstrapSecretRequired) {
+        payload.bootstrapSecret = bootstrapSecret;
+      }
       const res = await apiSend<{ token: string; user: AdminUserSession }>(
         '/api/admin/auth/bootstrap',
         'POST',
-        { email, displayName, password }
+        payload
       );
       setAdminSession(res.token, res.user);
       setPassword('');
-      setAuthStatus({ requiresSetup: false, envPasscodeConfigured: false, hasAdminUsers: true });
+      setBootstrapSecret('');
+      setAuthStatus({
+        requiresSetup: false,
+        bootstrapSecretRequired: false,
+        bootstrapLocked: false,
+        envPasscodeConfigured: false,
+        hasAdminUsers: true,
+      });
     } catch (err: any) {
       setAuthError(err.message);
     } finally {
@@ -371,6 +401,7 @@ export function AdminDashboardPage() {
   // --- UNAUTHENTICATED GATE ---
   if (!adminToken || !adminUser) {
     const isSetup = authStatus?.requiresSetup === true;
+    const isBootstrapLocked = authStatus?.bootstrapLocked === true && !authStatus?.hasAdminUsers && !authStatus?.envPasscodeConfigured;
 
     return (
       <div className="max-w-[540px] mx-auto px-4 sm:px-6 py-16">
@@ -378,15 +409,25 @@ export function AdminDashboardPage() {
           <div className="flex items-center gap-2 text-[#1A4B84] mb-3">
             <KeyRound className="w-5 h-5" />
             <span className="text-xs font-mono uppercase tracking-[0.14em]">
-              {isSetup ? 'Initial Governance Setup' : 'Restricted Access'}
+              {isBootstrapLocked
+                ? 'Initial Setup Protected'
+                : isSetup
+                ? 'Protected Initial Governance Setup'
+                : 'Restricted Access'}
             </span>
           </div>
           <h1 className="font-serif text-3xl text-[#0F1B2D]">
-            {isSetup ? 'Claim Primary Administrator Account' : 'YMG Administration Console'}
+            {isBootstrapLocked
+              ? 'Administrator Setup Locked'
+              : isSetup
+              ? 'Claim Primary Administrator Account'
+              : 'YMG Administration Console'}
           </h1>
           <p className="mt-2 text-sm text-[#4A5568] leading-relaxed">
-            {isSetup
-              ? 'No administrator account exists yet. Create the initial Super Admin account to lock first-run setup. Credentials are stored using salted scrypt hashing and sessions are kept in active memory only.'
+            {isBootstrapLocked
+              ? 'Public initial administrator registration is disabled in production. To initialise administrator access, configure the server-side bootstrap secret or master administrator passcode in your Cloudflare Worker secrets, then reload this page.'
+              : isSetup
+              ? 'No administrator account exists yet. Create the initial Super Admin account to permanently lock first-run setup. Credentials are stored using salted cryptographic password hashing and sessions are kept in active memory only.'
               : 'Sign in with an authorised Topquest Limited administrator account to manage research records, regulatory evidence, and commercial activation controls.'}
           </p>
 
@@ -396,63 +437,89 @@ export function AdminDashboardPage() {
             </div>
           )}
 
-          <form onSubmit={isSetup ? handleBootstrap : handleLogin} className="mt-6 space-y-4">
-            {isSetup && (
+          {isBootstrapLocked ? (
+            <div className="mt-6 bg-[#F8F6F2] border border-[#D7D2C8] p-4 text-xs text-[#334155] space-y-2">
+              <p className="font-medium text-[#0F1B2D]">Server-side initialisation required by the site owner.</p>
+              <p className="text-[#5B6472]">
+                Once the site owner configures the one-time server bootstrap secret and creates the first Super Admin account, initial setup locks permanently.
+              </p>
+            </div>
+          ) : (
+            <form onSubmit={isSetup ? handleBootstrap : handleLogin} className="mt-6 space-y-4">
+              {isSetup && authStatus?.bootstrapSecretRequired && (
+                <div>
+                  <label htmlFor="admin-bootstrap-secret" className="block text-xs font-mono uppercase text-[#5B6472] mb-1">
+                    Server Bootstrap Secret *
+                  </label>
+                  <input
+                    id="admin-bootstrap-secret"
+                    type="password"
+                    required
+                    value={bootstrapSecret}
+                    onChange={(e) => setBootstrapSecret(e.target.value)}
+                    placeholder="Enter server bootstrap secret"
+                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D]"
+                  />
+                </div>
+              )}
+
+              {isSetup && (
+                <div>
+                  <label htmlFor="admin-name" className="block text-xs font-mono uppercase text-[#5B6472] mb-1">
+                    Display Name *
+                  </label>
+                  <input
+                    id="admin-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="e.g. Chief Compliance Officer"
+                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D]"
+                  />
+                </div>
+              )}
+
               <div>
-                <label htmlFor="admin-name" className="block text-xs font-mono uppercase text-[#5B6472] mb-1">
-                  Display Name *
+                <label htmlFor="admin-email" className="block text-xs font-mono uppercase text-[#5B6472] mb-1">
+                  Administrator Email {authStatus?.envPasscodeConfigured && !isSetup ? '(optional with master passcode)' : '*'}
                 </label>
                 <input
-                  id="admin-name"
-                  type="text"
-                  required
-                  minLength={2}
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Chief Compliance Officer"
+                  id="admin-email"
+                  type="email"
+                  required={isSetup || !authStatus?.envPasscodeConfigured}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="admin@yourmarketgateway.com"
                   className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D]"
                 />
               </div>
-            )}
 
-            <div>
-              <label htmlFor="admin-email" className="block text-xs font-mono uppercase text-[#5B6472] mb-1">
-                Administrator Email {authStatus?.envPasscodeConfigured && !isSetup ? '(optional with master passcode)' : '*'}
-              </label>
-              <input
-                id="admin-email"
-                type="email"
-                required={isSetup || !authStatus?.envPasscodeConfigured}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@yourmarketgateway.com"
-                className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D]"
-              />
-            </div>
+              <div>
+                <label htmlFor="admin-password" className="block text-xs font-mono uppercase text-[#5B6472] mb-1">
+                  {isSetup ? 'Password (min 10 characters) *' : 'Password or Master Passcode *'}
+                </label>
+                <input
+                  id="admin-password"
+                  type="password"
+                  required
+                  minLength={isSetup ? 10 : 1}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D]"
+                />
+              </div>
 
-            <div>
-              <label htmlFor="admin-password" className="block text-xs font-mono uppercase text-[#5B6472] mb-1">
-                {isSetup ? 'Password (min 10 characters) *' : 'Password or Master Passcode *'}
-              </label>
-              <input
-                id="admin-password"
-                type="password"
-                required
-                minLength={isSetup ? 10 : 1}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full bg-[#0F1B2D] text-white py-2.5 text-sm font-medium hover:bg-[#1A4B84] transition-colors disabled:opacity-60 cursor-pointer"
-            >
-              {authLoading ? 'Authenticating...' : isSetup ? 'Create Super Admin & Enter Console' : 'Sign In'}
-            </button>
-          </form>
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full bg-[#0F1B2D] text-white py-2.5 text-sm font-medium hover:bg-[#1A4B84] transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {authLoading ? 'Authenticating...' : isSetup ? 'Create Super Admin & Enter Console' : 'Sign In'}
+              </button>
+            </form>
+          )}
 
           <div className="mt-6 pt-5 border-t border-[#EEEAE2] text-xs text-[#5B6472] flex items-center justify-between">
             <span>All commercial referral links default to OFF.</span>

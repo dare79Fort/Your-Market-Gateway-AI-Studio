@@ -9,6 +9,7 @@ import {
   hashSessionToken,
   isSafeHttpUrl,
   recordAuditLog,
+  verifyBootstrapSecret,
   verifyEnvPasscode,
   verifyPassword,
   type AdminRole,
@@ -40,8 +41,14 @@ export function createAdminRouter(db: Database.Database): Router {
   router.get('/api/admin/auth/status', (_req, res) => {
     const userCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
     const envConfigured = Boolean(process.env.YMG_ADMIN_PASSCODE?.trim());
+    const bootstrapSecretConfigured = Boolean(process.env.YMG_ADMIN_BOOTSTRAP_SECRET?.trim());
+    const isProduction = process.env.NODE_ENV === 'production';
+    const bootstrapLocked = isProduction && userCount === 0 && !envConfigured && !bootstrapSecretConfigured;
+    const requiresSetup = userCount === 0 && !envConfigured && !bootstrapLocked;
     res.json({
-      requiresSetup: userCount === 0 && !envConfigured,
+      requiresSetup,
+      bootstrapSecretRequired: requiresSetup && (isProduction || bootstrapSecretConfigured),
+      bootstrapLocked,
       envPasscodeConfigured: envConfigured,
       hasAdminUsers: userCount > 0,
     });
@@ -51,15 +58,26 @@ export function createAdminRouter(db: Database.Database): Router {
     email: z.string().trim().email().max(180),
     displayName: z.string().trim().min(2).max(100),
     password: z.string().min(10).max(128),
+    bootstrapSecret: z.string().max(256).optional(),
   });
 
   router.post('/api/admin/auth/bootstrap', (req, res) => {
     const envConfigured = Boolean(process.env.YMG_ADMIN_PASSCODE?.trim());
+    const bootstrapSecretConfigured = Boolean(process.env.YMG_ADMIN_BOOTSTRAP_SECRET?.trim());
+    const isProduction = process.env.NODE_ENV === 'production';
     const userCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
 
     if (userCount > 0 || envConfigured) {
       res.status(409).json({
         error: 'Initial administrator setup is already locked. Please sign in with your credentials.',
+      });
+      return;
+    }
+
+    if (isProduction && !bootstrapSecretConfigured) {
+      res.status(403).json({
+        error:
+          'Initial administrator setup is locked in production. Configure YMG_ADMIN_BOOTSTRAP_SECRET or YMG_ADMIN_PASSCODE on the server.',
       });
       return;
     }
@@ -73,13 +91,36 @@ export function createAdminRouter(db: Database.Database): Router {
       return;
     }
 
+    if ((isProduction || bootstrapSecretConfigured) && !verifyBootstrapSecret(parsed.data.bootstrapSecret || '')) {
+      recordAuditLog(
+        db,
+        { email: parsed.data.email.toLowerCase(), role: 'unauthenticated' },
+        'ADMIN_BOOTSTRAP_REJECTED',
+        'admin_users',
+        '',
+        { reason: 'invalid_bootstrap_secret' }
+      );
+      res.status(403).json({
+        error: 'Invalid bootstrap secret. Initial administrator creation was denied.',
+      });
+      return;
+    }
+
     const { hash, salt } = hashPassword(parsed.data.password);
     const info = db
       .prepare(
         `INSERT INTO admin_users (email, display_name, role, password_hash, password_salt, is_active)
-         VALUES (?, ?, 'super_admin', ?, ?, 1)`
+         SELECT ?, ?, 'super_admin', ?, ?, 1
+         WHERE NOT EXISTS (SELECT 1 FROM admin_users)`
       )
       .run(parsed.data.email.toLowerCase(), parsed.data.displayName, hash, salt);
+
+    if (info.changes === 0) {
+      res.status(409).json({
+        error: 'Initial administrator setup is already locked. Please sign in with your credentials.',
+      });
+      return;
+    }
 
     const userId = Number(info.lastInsertRowid);
     const { rawToken, tokenHash } = generateSessionToken();
@@ -96,7 +137,7 @@ export function createAdminRouter(db: Database.Database): Router {
       'ADMIN_BOOTSTRAP',
       'admin_users',
       userId,
-      { displayName: parsed.data.displayName }
+      { displayName: parsed.data.displayName, protectedByBootstrapSecret: bootstrapSecretConfigured }
     );
 
     res.status(201).json({

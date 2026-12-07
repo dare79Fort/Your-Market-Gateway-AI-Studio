@@ -4,6 +4,7 @@ import { Scale, SlidersHorizontal } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
 import {
   apiGet,
+  asArray,
   formatAdmissionLabel,
   formatEligibilityLabel,
   statusColorClass,
@@ -44,8 +45,8 @@ export function BrokersDirectoryPage() {
     if (search.trim()) params.set('q', search.trim());
     params.set('sort', sort);
 
-    apiGet<{ brokers: any[] }>(`/api/public/brokers?${params.toString()}`)
-      .then((res) => setBrokers(res.brokers))
+    apiGet<{ brokers?: any[] }>(`/api/public/brokers?${params.toString()}`)
+      .then((res) => setBrokers(asArray(res?.brokers)))
       .catch(() => setBrokers([]))
       .finally(() => setLoading(false));
   }, [filterByCountry, selectedCountry, product, platform, admission, includeCandidates, search, sort]);

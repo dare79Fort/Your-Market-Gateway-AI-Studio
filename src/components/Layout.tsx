@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Menu, X, Scale, Globe } from 'lucide-react';
+import { Search, Menu, X, Scale, Globe, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useYmg } from '../context/YmgContext';
-import { apiGet } from '../lib/api';
+import { apiGet, asArray } from '../lib/api';
 import { BrokerLogo } from './BrokerLogo';
 
 interface SearchResults {
@@ -19,7 +19,7 @@ interface SearchResults {
 export function Layout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { jurisdictions, selectedCountry, setSelectedCountry, compareSlugs } = useYmg();
+  const { jurisdictions, apiUnavailable, retryDataLoad, selectedCountry, setSelectedCountry, compareSlugs } = useYmg();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -39,9 +39,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
       return;
     }
     const timer = setTimeout(() => {
-      apiGet<SearchResults>(`/api/public/search?q=${encodeURIComponent(searchQuery.trim())}`)
-        .then(setSearchResults)
-        .catch(() => {});
+      apiGet<Partial<SearchResults>>(`/api/public/search?q=${encodeURIComponent(searchQuery.trim())}`)
+        .then((res) =>
+          setSearchResults({
+            query: res?.query || searchQuery.trim(),
+            brokers: asArray(res?.brokers),
+            legalEntities: asArray(res?.legalEntities),
+            jurisdictions: asArray(res?.jurisdictions),
+            regulators: asArray(res?.regulators),
+            products: asArray(res?.products),
+            articles: asArray(res?.articles),
+            glossary: asArray(res?.glossary),
+          })
+        )
+        .catch(() => setSearchResults(null));
     }, 180);
     return () => clearTimeout(timer);
   }, [searchQuery]);
@@ -324,6 +335,27 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </div>
+
+      {apiUnavailable && (
+        <div className="bg-[#FDF8EE] border-b border-[#E8D5B5]">
+          <div className="max-w-[1280px] mx-auto px-6 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#7C4A10]">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-[#9A5B13]" />
+              <span>
+                The broker research data service is temporarily unavailable. You can continue reading static guidance or retry loading live data.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={retryDataLoad}
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-[#D8C39E] rounded font-medium text-[#0F1B2D] hover:bg-[#F9F8F6] cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="flex-1">{children}</main>

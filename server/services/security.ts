@@ -41,6 +41,16 @@ export function verifyEnvPasscode(candidate: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+export function verifyBootstrapSecret(candidate: string): boolean {
+  const configured = process.env.YMG_ADMIN_BOOTSTRAP_SECRET?.trim();
+  if (!configured || !candidate) return false;
+  const a = crypto.createHash('sha256').update(candidate).digest();
+  const b = crypto.createHash('sha256').update(configured).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+const RUNTIME_SESSION_FALLBACK = crypto.randomBytes(32).toString('hex');
+
 export function generateSessionToken(): { rawToken: string; tokenHash: string } {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = hashSessionToken(rawToken);
@@ -48,7 +58,7 @@ export function generateSessionToken(): { rawToken: string; tokenHash: string } 
 }
 
 export function hashSessionToken(rawToken: string): string {
-  const pepper = process.env.YMG_SESSION_SECRET || 'ymg-runtime-session-pepper';
+  const pepper = process.env.YMG_SESSION_SECRET?.trim() || RUNTIME_SESSION_FALLBACK;
   return crypto.createHash('sha256').update(`${pepper}:${rawToken}`).digest('hex');
 }
 

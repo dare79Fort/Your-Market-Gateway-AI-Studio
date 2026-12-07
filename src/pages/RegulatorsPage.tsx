@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import { usePageMeta } from '../context/YmgContext';
-import { apiGet, statusColorClass } from '../lib/api';
+import { apiGet, asArray, statusColorClass } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
 
 export function RegulatorsIndexPage() {
@@ -21,8 +21,8 @@ export function RegulatorsIndexPage() {
     if (search.trim()) params.set('q', search.trim());
     if (continent) params.set('continent', continent);
     setLoading(true);
-    apiGet<{ regulators: any[] }>(`/api/public/regulators?${params.toString()}`)
-      .then((res) => setRegulators(res.regulators))
+    apiGet<{ regulators?: any[] }>(`/api/public/regulators?${params.toString()}`)
+      .then((res) => setRegulators(asArray(res?.regulators)))
       .catch(() => setRegulators([]))
       .finally(() => setLoading(false));
   }, [search, continent]);

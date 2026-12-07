@@ -10,7 +10,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
-import { apiGet, YMG_IMAGES } from '../lib/api';
+import { apiGet, asArray, YMG_IMAGES } from '../lib/api';
 import { usePageMeta } from '../context/YmgContext';
 import { EditorialImage } from '../components/EditorialImage';
 
@@ -122,8 +122,8 @@ export function EducationCentrePage() {
     if (category) params.set('category', category);
     if (contentType) params.set('type', contentType);
     setLoading(true);
-    apiGet<{ articles: ArticleSummary[] }>(`/api/public/education?${params.toString()}`)
-      .then((res) => setArticles(res.articles))
+    apiGet<{ articles?: ArticleSummary[] }>(`/api/public/education?${params.toString()}`)
+      .then((res) => setArticles(asArray(res?.articles)))
       .catch(() => setArticles([]))
       .finally(() => setLoading(false));
   }, [category, contentType]);
@@ -397,9 +397,9 @@ export function TraderProtectionPage() {
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
 
   useEffect(() => {
-    apiGet<{ articles: ArticleSummary[] }>('/api/public/education?type=protection')
-      .then((res) => setArticles(res.articles))
-      .catch(() => {});
+    apiGet<{ articles?: ArticleSummary[] }>('/api/public/education?type=protection')
+      .then((res) => setArticles(asArray(res?.articles)))
+      .catch(() => setArticles([]));
   }, []);
 
   const verificationSteps = [
@@ -534,8 +534,8 @@ export function GlossaryPage() {
     const params = new URLSearchParams();
     if (query.trim()) params.set('q', query.trim());
     if (category) params.set('category', category);
-    apiGet<{ terms: GlossaryTerm[] }>(`/api/public/glossary?${params.toString()}`)
-      .then((res) => setTerms(res.terms))
+    apiGet<{ terms?: GlossaryTerm[] }>(`/api/public/glossary?${params.toString()}`)
+      .then((res) => setTerms(asArray(res?.terms)))
       .catch(() => setTerms([]));
   }, [query, category]);
 
@@ -619,12 +619,13 @@ export function FaqPage() {
   const [openId, setOpenId] = useState<number | null>(null);
 
   useEffect(() => {
-    apiGet<{ faqs: FaqItem[] }>('/api/public/faqs')
+    apiGet<{ faqs?: FaqItem[] }>('/api/public/faqs')
       .then((res) => {
-        setFaqs(res.faqs);
-        if (res.faqs.length > 0) setOpenId(res.faqs[0].id);
+        const list = asArray<FaqItem>(res?.faqs);
+        setFaqs(list);
+        if (list.length > 0) setOpenId(list[0].id);
       })
-      .catch(() => {});
+      .catch(() => setFaqs([]));
   }, []);
 
   return (

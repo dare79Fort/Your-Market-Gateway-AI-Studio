@@ -28,6 +28,7 @@ import {
   MethodologyPage,
 } from './pages/CorporateTrustPages';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 function NotFoundPage() {
   return (
@@ -51,41 +52,43 @@ function NotFoundPage() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <YmgProvider>
-        <Layout>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/brokers" element={<BrokersDirectoryPage />} />
-            <Route path="/brokers/:slug" element={<BrokerProfilePage />} />
-            <Route path="/find-a-broker" element={<FindBrokerPage />} />
-            <Route path="/compare" element={<CompareBrokersPage />} />
-            <Route path="/countries" element={<JurisdictionsIndexPage />} />
-            <Route path="/countries/:slug" element={<JurisdictionDetailPage />} />
-            <Route path="/regulators" element={<RegulatorsIndexPage />} />
-            <Route path="/regulators/:slug" element={<RegulatorDetailPage />} />
-            <Route path="/products" element={<ProductsIndexPage />} />
-            <Route path="/products/:slug" element={<ProductDetailPage />} />
-            <Route path="/platforms" element={<PlatformsPage />} />
-            <Route path="/education" element={<EducationCentrePage />} />
-            <Route path="/education/:slug" element={<ArticleDetailPage />} />
-            <Route path="/trader-protection" element={<TraderProtectionPage />} />
-            <Route path="/glossary" element={<GlossaryPage />} />
-            <Route path="/faq" element={<FaqPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/methodology" element={<MethodologyPage />} />
-            <Route path="/legal/risk-disclosure" element={<LegalDocumentPage docType="risk-disclosure" />} />
-            <Route path="/legal/affiliate-disclosure" element={<LegalDocumentPage docType="affiliate-disclosure" />} />
-            <Route path="/legal/privacy" element={<LegalDocumentPage docType="privacy" />} />
-            <Route path="/legal/cookies" element={<LegalDocumentPage docType="cookies" />} />
-            <Route path="/legal/terms" element={<LegalDocumentPage docType="terms" />} />
-            <Route path="/legal/corporate" element={<LegalDocumentPage docType="corporate" />} />
-            <Route path="/contact" element={<ContactPage />} />
-            <Route path="/admin" element={<AdminDashboardPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </Layout>
-      </YmgProvider>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <YmgProvider>
+          <Layout>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/brokers" element={<BrokersDirectoryPage />} />
+              <Route path="/brokers/:slug" element={<BrokerProfilePage />} />
+              <Route path="/find-a-broker" element={<FindBrokerPage />} />
+              <Route path="/compare" element={<CompareBrokersPage />} />
+              <Route path="/countries" element={<JurisdictionsIndexPage />} />
+              <Route path="/countries/:slug" element={<JurisdictionDetailPage />} />
+              <Route path="/regulators" element={<RegulatorsIndexPage />} />
+              <Route path="/regulators/:slug" element={<RegulatorDetailPage />} />
+              <Route path="/products" element={<ProductsIndexPage />} />
+              <Route path="/products/:slug" element={<ProductDetailPage />} />
+              <Route path="/platforms" element={<PlatformsPage />} />
+              <Route path="/education" element={<EducationCentrePage />} />
+              <Route path="/education/:slug" element={<ArticleDetailPage />} />
+              <Route path="/trader-protection" element={<TraderProtectionPage />} />
+              <Route path="/glossary" element={<GlossaryPage />} />
+              <Route path="/faq" element={<FaqPage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/methodology" element={<MethodologyPage />} />
+              <Route path="/legal/risk-disclosure" element={<LegalDocumentPage docType="risk-disclosure" />} />
+              <Route path="/legal/affiliate-disclosure" element={<LegalDocumentPage docType="affiliate-disclosure" />} />
+              <Route path="/legal/privacy" element={<LegalDocumentPage docType="privacy" />} />
+              <Route path="/legal/cookies" element={<LegalDocumentPage docType="cookies" />} />
+              <Route path="/legal/terms" element={<LegalDocumentPage docType="terms" />} />
+              <Route path="/legal/corporate" element={<LegalDocumentPage docType="corporate" />} />
+              <Route path="/contact" element={<ContactPage />} />
+              <Route path="/admin" element={<AdminDashboardPage />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Layout>
+        </YmgProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }

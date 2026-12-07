@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { usePageMeta } from '../context/YmgContext';
-import { apiGet } from '../lib/api';
+import { apiGet, asArray } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
 
 export function ProductsIndexPage() {
@@ -14,9 +14,9 @@ export function ProductsIndexPage() {
   const [filterType, setFilterType] = useState<'all' | 'cash' | 'derivative'>('all');
 
   useEffect(() => {
-    apiGet<{ products: any[] }>('/api/public/products')
-      .then((res) => setProducts(res.products))
-      .catch(() => {});
+    apiGet<{ products?: any[] }>('/api/public/products')
+      .then((res) => setProducts(asArray(res?.products)))
+      .catch(() => setProducts([]));
   }, []);
 
   const filtered = products.filter((p) => {
@@ -206,9 +206,9 @@ export function PlatformsPage() {
   const [platforms, setPlatforms] = useState<any[]>([]);
 
   useEffect(() => {
-    apiGet<{ platforms: any[] }>('/api/public/platforms')
-      .then((res) => setPlatforms(res.platforms))
-      .catch(() => {});
+    apiGet<{ platforms?: any[] }>('/api/public/platforms')
+      .then((res) => setPlatforms(asArray(res?.platforms)))
+      .catch(() => setPlatforms([]));
   }, []);
 
   return (

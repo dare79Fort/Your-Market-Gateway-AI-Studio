@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+.dev.vars*
+.wrangler/
+data/*.db
+data/*.db-*
+backups/

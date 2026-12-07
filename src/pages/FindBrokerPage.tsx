@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Scale, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
-import { apiGet, formatEligibilityLabel, statusColorClass } from '../lib/api';
+import { apiGet, asArray, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
 
 export function FindBrokerPage() {
@@ -51,12 +51,15 @@ export function FindBrokerPage() {
     );
 
     setLoading(true);
-    apiGet<{ brokers: any[]; selectedJurisdiction: any }>(`/api/public/brokers?${params.toString()}`)
+    apiGet<{ brokers?: any[]; selectedJurisdiction?: any }>(`/api/public/brokers?${params.toString()}`)
       .then((res) => {
-        setResults(res.brokers);
-        setJurisdictionInfo(res.selectedJurisdiction);
+        setResults(asArray(res?.brokers));
+        setJurisdictionInfo(res?.selectedJurisdiction || null);
       })
-      .catch(() => setResults([]))
+      .catch(() => {
+        setResults([]);
+        setJurisdictionInfo(null);
+      })
       .finally(() => setLoading(false));
   }, [country, product, platform, currency, islamic, demo, automated]);
 

@@ -4,6 +4,7 @@ import { ExternalLink, Scale, ShieldCheck, AlertTriangle, FileText } from 'lucid
 import { useYmg, usePageMeta } from '../context/YmgContext';
 import {
   apiGet,
+  asArray,
   formatAdmissionLabel,
   formatEligibilityLabel,
   statusColorClass,
@@ -52,7 +53,12 @@ export function BrokerProfilePage() {
     );
   }
 
-  const { broker, entities, eligibility, accounts, evidence, referral } = data;
+  const broker = data.broker;
+  const entities = asArray<any>(data.entities);
+  const eligibility = asArray<any>(data.eligibility);
+  const accounts = asArray<any>(data.accounts);
+  const evidence = asArray<any>(data.evidence);
+  const referral = data.referral || null;
   const activeCountryEligibility = eligibility.find((e: any) => e.iso2 === selectedCountry) || null;
   const inCompare = compareSlugs.includes(broker.slug);
 

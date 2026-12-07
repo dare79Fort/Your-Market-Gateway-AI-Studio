@@ -13,7 +13,7 @@ import {
   ChevronsUpDown,
 } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
-import { apiGet, formatEligibilityLabel, statusColorClass } from '../lib/api';
+import { apiGet, asArray, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
 
 type CellKind = 'text' | 'mono' | 'boolean' | 'status' | 'list';
@@ -310,9 +310,9 @@ export function CompareBrokersPage() {
   const [addSlug, setAddSlug] = useState('');
 
   useEffect(() => {
-    apiGet<{ brokers: any[] }>('/api/public/brokers')
-      .then((res) => setAllBrokers(res.brokers.map((b) => ({ slug: b.slug, name: b.name }))))
-      .catch(() => {});
+    apiGet<{ brokers?: any[] }>('/api/public/brokers')
+      .then((res) => setAllBrokers(asArray<any>(res?.brokers).map((b) => ({ slug: b.slug, name: b.name }))))
+      .catch(() => setAllBrokers([]));
   }, []);
 
   useEffect(() => {
@@ -325,7 +325,13 @@ export function CompareBrokersPage() {
     apiGet<any>(
       `/api/public/compare?brokers=${encodeURIComponent(compareSlugs.join(','))}&country=${encodeURIComponent(selectedCountry)}`
     )
-      .then(setComparison)
+      .then((res) =>
+        setComparison({
+          ...(res || {}),
+          brokers: asArray(res?.brokers),
+          jurisdiction: res?.jurisdiction || null,
+        })
+      )
       .catch(() => setComparison({ brokers: [], jurisdiction: null }))
       .finally(() => setLoading(false));
   }, [compareSlugs, selectedCountry]);

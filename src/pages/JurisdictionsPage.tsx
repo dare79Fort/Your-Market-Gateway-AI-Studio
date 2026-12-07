@@ -4,6 +4,7 @@ import { ExternalLink, Scale } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
 import {
   apiGet,
+  asArray,
   YMG_IMAGES,
   formatJurisdictionStatus,
   formatEligibilityLabel,
@@ -30,8 +31,8 @@ export function JurisdictionsIndexPage() {
     if (status) params.set('status', status);
     if (search.trim()) params.set('q', search.trim());
     setLoading(true);
-    apiGet<{ jurisdictions: any[] }>(`/api/public/jurisdictions?${params.toString()}`)
-      .then((res) => setJurisdictions(res.jurisdictions))
+    apiGet<{ jurisdictions?: any[] }>(`/api/public/jurisdictions?${params.toString()}`)
+      .then((res) => setJurisdictions(asArray(res?.jurisdictions)))
       .catch(() => setJurisdictions([]))
       .finally(() => setLoading(false));
   }, [continent, status, search]);

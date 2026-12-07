@@ -1,0 +1,596 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, CheckCircle2, Scale, ShieldCheck } from 'lucide-react';
+import { apiSend, YMG_IMAGES } from '../lib/api';
+import { usePageMeta, useYmg } from '../context/YmgContext';
+import { EditorialImage } from '../components/EditorialImage';
+
+export function AboutPage() {
+  usePageMeta(
+    'About Your Market Gateway',
+    'Independent international financial broker discovery, jurisdiction-aware comparison, and trader education operated by Topquest Limited, United Kingdom.'
+  );
+
+  return (
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-12 border-b border-[#E6E2DA] items-end">
+        <div className="lg:col-span-7">
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
+            Institutional Overview
+          </p>
+          <h1 className="font-serif text-4xl sm:text-5xl text-[#0F1B2D] tracking-tight leading-[1.08]">
+            About Your Market Gateway
+          </h1>
+          <p className="mt-4 text-base text-[#4A5568] leading-relaxed">
+            Your Market Gateway (YMG) is an independent global financial markets information, broker comparison, discovery, and trader education platform operated by Topquest Limited, United Kingdom.
+          </p>
+        </div>
+        <div className="lg:col-span-5">
+          <EditorialImage
+            src={YMG_IMAGES.regulatoryInstitution}
+            alt="Classical financial regulatory architecture"
+            className="w-full h-52 object-cover border border-[#E6E2DA]"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 py-12 border-b border-[#E6E2DA]">
+        <div className="lg:col-span-7 space-y-5 text-sm text-[#2C3545] leading-relaxed">
+          <h2 className="font-serif text-2xl text-[#0F1B2D]">Why Entity-Level Transparency Matters</h2>
+          <p>
+            Most mainstream broker comparison websites evaluate brands at a global marketing level—implying that a licence held in London, Sydney, or Singapore automatically protects a customer opening an account from another country. In practice, international broker groups operate multiple distinct legal subsidiaries with materially different capital rules, leverage limits, product prohibitions, and investor compensation schemes.
+          </p>
+          <p>
+            Your Market Gateway structures every broker record from the ground up: Brand → Corporate Group → Legal Entity → Regulatory Authority → Licence & Permissions → Financial Product → Customer Category → Jurisdiction. Where authoritative evidence is unavailable or a legal entity is restricted in a given country, YMG states that limitation plainly rather than guessing.
+          </p>
+          <h2 className="font-serif text-2xl text-[#0F1B2D] pt-4">What YMG Is — and Is Not</h2>
+          <p>
+            YMG is an independent information and research publisher. Neither Your Market Gateway nor Topquest Limited is a financial broker, investment manager, financial adviser, custodian, or trading execution venue. We never accept client deposits, execute orders, or provide personalised investment advice.
+          </p>
+        </div>
+
+        <aside className="lg:col-span-5">
+          <div className="bg-white border border-[#E6E2DA] p-6 space-y-4">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#5B6472]">
+              Corporate Operator Details
+            </p>
+            <dl className="divide-y divide-[#EEEAE2] text-sm">
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-[#5B6472]">Platform Name</dt>
+                <dd className="text-[#0F1B2D] font-medium text-right">Your Market Gateway (YMG)</dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-[#5B6472]">Intended Domain</dt>
+                <dd className="text-[#0F1B2D] font-mono text-xs text-right">yourmarketgateway.com</dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-[#5B6472]">Legal Operator</dt>
+                <dd className="text-[#0F1B2D] font-medium text-right">Topquest Limited</dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-[#5B6472]">Incorporation</dt>
+                <dd className="text-[#0F1B2D] text-right">United Kingdom</dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-[#5B6472]">Company Registration</dt>
+                <dd className="text-[#9A5B13] text-xs text-right">Pending verified entry prior to public launch</dd>
+              </div>
+              <div className="py-2.5 flex justify-between gap-4">
+                <dt className="text-[#5B6472]">Registered Office</dt>
+                <dd className="text-[#9A5B13] text-xs text-right">Pending verified entry prior to public launch</dd>
+              </div>
+            </dl>
+            <div className="pt-2 flex flex-col gap-2 text-sm">
+              <Link to="/methodology" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1">
+                Read Research & Admission Methodology <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link to="/legal/affiliate-disclosure" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1">
+                Commercial & Affiliate Independence Policy <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+export function MethodologyPage() {
+  usePageMeta(
+    'Research Methodology & Admission Policy',
+    'How Your Market Gateway verifies regulatory licences, assigns broker admission tiers, maps legal entities to countries, and enforces editorial independence.'
+  );
+
+  const tiers = [
+    {
+      name: 'Research Candidate',
+      visibility: 'Internal research queue (excluded from public comparisons)',
+      criteria: 'Initial broker discovered during global market research; awaiting primary register verification of legal entities and licence permissions.',
+    },
+    {
+      name: 'Informational Listing',
+      visibility: 'Publicly viewable profile with clear scope notice',
+      criteria: 'Core corporate identity and primary domestic licence verified, but cross-border comparison fields or multi-jurisdiction mapping remain partial.',
+    },
+    {
+      name: 'Verified Comparison Profile',
+      visibility: 'Full side-by-side comparison & guided discovery',
+      criteria: 'Exact contracting legal entities, active official register licence numbers, product scope, retail protections, and dated primary evidence verified.',
+    },
+    {
+      name: 'Commercially Eligible',
+      visibility: 'Eligible for controlled referral activation (disabled by default)',
+      criteria: 'Meets all Verified Comparison standards AND holds an active signed affiliate agreement, compliance sign-off, and approved jurisdiction-specific disclosures.',
+    },
+  ];
+
+  return (
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="pb-10 border-b border-[#E6E2DA] max-w-3xl">
+        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
+          Evidence & Editorial Governance
+        </p>
+        <h1 className="font-serif text-4xl sm:text-5xl text-[#0F1B2D] tracking-tight leading-[1.08]">
+          Research Methodology & Admission Standards
+        </h1>
+        <p className="mt-4 text-base text-[#4A5568] leading-relaxed">
+          Every factual claim published on Your Market Gateway must be traceable to primary regulatory registers, official broker legal disclosures, or verified product documentation—with explicit provenance dates and limitations.
+        </p>
+      </div>
+
+      <section className="py-12 border-b border-[#E6E2DA]">
+        <div className="flex items-center gap-2 mb-6">
+          <ShieldCheck className="w-5 h-5 text-[#1A4B84]" />
+          <h2 className="font-serif text-2xl text-[#0F1B2D]">Four-Tier Broker Admission Framework</h2>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {tiers.map((t, i) => (
+            <div key={t.name} className="bg-white border border-[#E6E2DA] p-6">
+              <p className="font-mono text-xs text-[#5B6472]">TIER 0{i + 1}</p>
+              <h3 className="mt-1 font-serif text-xl text-[#0F1B2D]">{t.name}</h3>
+              <p className="mt-1 text-xs font-mono text-[#1A4B84]">{t.visibility}</p>
+              <p className="mt-3 text-sm text-[#4A5568] leading-relaxed">{t.criteria}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="py-12 grid grid-cols-1 md:grid-cols-2 gap-10">
+        <div>
+          <h2 className="font-serif text-2xl text-[#0F1B2D] mb-4">Evidence Hierarchy</h2>
+          <ol className="space-y-3 text-sm text-[#2C3545] list-decimal pl-5 marker:font-mono marker:text-xs marker:text-[#1A4B84]">
+            <li>Official financial regulatory registers (e.g., FCA FS Register, ASIC Professional Registers, MAS Financial Institutions Directory, SEC/FINRA BrokerCheck, NFA BASIC, CySEC, BaFin, FINMA, FSCA, SEBI, JFSA, CMA).</li>
+            <li>Statutory investor compensation scheme rules and regulatory intervention notices (leverage caps, retail CFD or crypto derivative restrictions).</li>
+            <li>Official broker legal disclosures, client agreements, order execution policies, and fee schedules published on the broker’s verified legal domain.</li>
+            <li>Secondary industry sources are used solely for initial discovery and are never treated as authoritative regulatory proof.</li>
+          </ol>
+        </div>
+
+        <div>
+          <h2 className="font-serif text-2xl text-[#0F1B2D] mb-4">Commercial Neutrality & No Fabricated Ratings</h2>
+          <p className="text-sm text-[#2C3545] leading-relaxed mb-4">
+            YMG does not invent arbitrary 5-star scores, paid "editor’s choice" badges, or hidden ranking boosts. Comparison results are driven strictly by verified jurisdiction availability, entity regulation, product match, and objective account specifications.
+          </p>
+          <p className="text-sm text-[#2C3545] leading-relaxed">
+            Future commercial affiliate arrangements are architecturally isolated behind a 9-gate server-side compliance engine and remain disabled by default until legal agreements, jurisdiction permissions, and regulatory disclosures are formally approved.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+type LegalDocSlug =
+  | 'risk-disclosure'
+  | 'affiliate-disclosure'
+  | 'privacy'
+  | 'cookies'
+  | 'terms'
+  | 'corporate';
+
+interface LegalDocContent {
+  eyebrow: string;
+  title: string;
+  summary: string;
+  requiresLegalReview: boolean;
+  sections: Array<{ heading: string; paragraphs: string[] }>;
+}
+
+const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
+  'risk-disclosure': {
+    eyebrow: 'Mandatory Financial Risk Notice',
+    title: 'Risk Disclosure & Non-Advice Statement',
+    summary:
+      'Trading leveraged financial instruments, foreign exchange, CFDs, options, futures, and digital assets carries a high level of risk and may not be suitable for all investors.',
+    requiresLegalReview: true,
+    sections: [
+      {
+        heading: '1. High Risk of Leveraged Products',
+        paragraphs: [
+          'Contracts for Difference (CFDs), margined foreign exchange, spread bets, and other leveraged derivatives are complex instruments and carry a high risk of losing money rapidly due to leverage. Across regulated European, UK, and Australian markets, a substantial majority of retail investor accounts lose money when trading CFDs.',
+          'Before opening an account with any financial broker, consider whether you understand how the underlying product works and whether you can afford to take the high risk of losing your invested capital.',
+        ],
+      },
+      {
+        heading: '2. Information Only — No Financial Advice',
+        paragraphs: [
+          'Your Market Gateway (operated by Topquest Limited, United Kingdom) publishes independent research, regulatory reference data, comparison matrices, and educational guides for general informational purposes only.',
+          'Nothing on this website constitutes personal investment advice, portfolio management, a financial promotion inviting you to engage in investment activity, or a recommendation to use a specific broker or financial instrument.',
+        ],
+      },
+      {
+        heading: '3. Jurisdictional Restrictions & Entity Verification',
+        paragraphs: [
+          'Financial products that are legally available to retail clients in one country (for example, CFDs or spread betting in the United Kingdom) may be strictly prohibited in another (such as retail OTC CFDs in the United States, or retail crypto-asset CFDs in the United Kingdom).',
+          'You are responsible for confirming directly with the broker and the relevant official regulatory register that the exact legal entity onboarding you is authorised to serve residents of your jurisdiction.',
+        ],
+      },
+    ],
+  },
+  'affiliate-disclosure': {
+    eyebrow: 'Commercial Transparency',
+    title: 'Affiliate & Commercial Independence Disclosure',
+    summary:
+      'How Your Market Gateway separates independent broker research from commercial affiliate partnerships.',
+    requiresLegalReview: true,
+    sections: [
+      {
+        heading: '1. Current Commercial Status',
+        paragraphs: [
+          'All commercial affiliate referral links on Your Market Gateway are disabled by default. Where a commercial partnership is formally contracted, compliance-approved, and permitted under local financial promotion laws in the future, YMG may earn a referral fee or commission if you choose to visit a broker via a clearly labelled referral link.',
+        ],
+      },
+      {
+        heading: '2. Strict Editorial Independence',
+        paragraphs: [
+          'Brokers cannot pay to alter their regulatory status, conceal licensing restrictions, bypass verification requirements, or suppress material risk disclosures. Both non-partner and partner brokers are held to the exact same legal-entity verification standard.',
+        ],
+      },
+      {
+        heading: '3. Jurisdiction-Compliant Disclosures',
+        paragraphs: [
+          'Commercial links are controlled server-side at the broker, legal entity, jurisdiction, product, customer category, and campaign level. If local financial promotion rules restrict commercial referrals in your country or for a given product, commercial links are automatically suppressed.',
+        ],
+      },
+    ],
+  },
+  privacy: {
+    eyebrow: 'Data Protection Notice',
+    title: 'Privacy Policy',
+    summary:
+      'How Topquest Limited handles personal data submitted via contact enquiries and ensures privacy-conscious operation.',
+    requiresLegalReview: true,
+    sections: [
+      {
+        heading: '1. Data Controller',
+        paragraphs: [
+          'The intended data controller for Your Market Gateway (yourmarketgateway.com) is Topquest Limited, United Kingdom. Complete UK GDPR / Data Protection Act 2018 registration details and Data Protection contact information must be inserted prior to public launch.',
+        ],
+      },
+      {
+        heading: '2. Minimal Data Collection',
+        paragraphs: [
+          'Browsing public broker comparisons, regulatory profiles, and educational guides does not require creating an account or submitting personal data. Country selection is chosen manually by the visitor in-browser without hidden geolocation profiling.',
+          'If you submit a message through our Contact page, we store your name, email address, subject, optional country code, and message solely to review and respond to your enquiry.',
+        ],
+      },
+      {
+        heading: '3. Privacy-Conscious Referral Analytics',
+        paragraphs: [
+          'When commercial referral redirects are enabled in the future, aggregate click counts are recorded by broker, jurisdiction, and product without storing visitor IP addresses, personal identifiers, or third-party ad-tracking cookies.',
+        ],
+      },
+    ],
+  },
+  cookies: {
+    eyebrow: 'Browser Storage & Cookies',
+    title: 'Cookie Policy',
+    summary:
+      'Your Market Gateway operates without third-party advertising trackers or unauthorised cross-site marketing cookies.',
+    requiresLegalReview: true,
+    sections: [
+      {
+        heading: '1. Essential Operation Only',
+        paragraphs: [
+          'In its current pre-launch state, Your Market Gateway does not load third-party advertising pixels, behavioural remarketing scripts, or social media tracking cookies. Administrative session credentials are held strictly in active memory rather than persistent browser storage.',
+        ],
+      },
+      {
+        heading: '2. Future Consent Controls',
+        paragraphs: [
+          'Before any optional analytics or commercial attribution cookies are activated for UK, EEA, or international visitors, a compliant granular consent management mechanism will be deployed and reviewed by qualified counsel.',
+        ],
+      },
+    ],
+  },
+  terms: {
+    eyebrow: 'Website Terms',
+    title: 'Terms of Use',
+    summary:
+      'Conditions governing access to Your Market Gateway research, comparison tools, and educational content.',
+    requiresLegalReview: true,
+    sections: [
+      {
+        heading: '1. Informational Purpose & No Warranty',
+        paragraphs: [
+          'While Your Market Gateway maintains an evidence-backed database linked to official regulatory registers, broker fees, margin requirements, platform availability, and regulatory permissions change over time. All information is provided on an "as is" informational basis without warranty of completeness or suitability for any personal financial decision.',
+        ],
+      },
+      {
+        heading: '2. External Websites',
+        paragraphs: [
+          'Links to official regulatory registers and broker websites lead to third-party domains outside the control of Topquest Limited. Always verify domain authenticity before entering credentials or transferring funds.',
+        ],
+      },
+      {
+        heading: '3. Governing Law',
+        paragraphs: [
+          'These draft Terms of Use are intended to be governed by the laws of England and Wales, subject to mandatory consumer protection provisions in the visitor’s country of residence and final legal sign-off by Topquest Limited.',
+        ],
+      },
+    ],
+  },
+  corporate: {
+    eyebrow: 'Legal & Regulatory Information',
+    title: 'Corporate & Legal Information',
+    summary:
+      'Operator details, non-regulated publisher status, and intellectual property notice for Your Market Gateway.',
+    requiresLegalReview: true,
+    sections: [
+      {
+        heading: '1. Operator Identification',
+        paragraphs: [
+          'Website: Your Market Gateway (intended domain: yourmarketgateway.com). Legal Operator: Topquest Limited, United Kingdom. Company registration number, registered office address, and official legal contact email are intentionally left as pending verification fields for Topquest Limited to populate prior to commercial publication.',
+        ],
+      },
+      {
+        heading: '2. Non-Regulated Publisher Status',
+        paragraphs: [
+          'Topquest Limited operates Your Market Gateway solely as an independent financial information, research, and education publisher. It is not authorised or regulated to provide investment advice, brokerage execution, asset management, or payment services.',
+        ],
+      },
+    ],
+  },
+};
+
+export function LegalDocumentPage({ docType }: { docType: LegalDocSlug }) {
+  const doc = LEGAL_DOCS[docType];
+  usePageMeta(doc.title, doc.summary);
+
+  return (
+    <div className="max-w-[920px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="pb-8 border-b border-[#E6E2DA]">
+        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
+          {doc.eyebrow}
+        </p>
+        <h1 className="font-serif text-4xl text-[#0F1B2D] tracking-tight">{doc.title}</h1>
+        <p className="mt-3 text-base text-[#4A5568] leading-relaxed">{doc.summary}</p>
+      </div>
+
+      {doc.requiresLegalReview && (
+        <div className="mt-6 bg-[#FFF8EB] border border-[#E7D4B0] p-4 flex items-start gap-3 text-xs text-[#7A470E]">
+          <Scale className="w-4 h-4 shrink-0 mt-0.5" />
+          <p>
+            <strong className="font-semibold">Pre-Launch Legal Draft Notice:</strong> This document is a structured institutional draft prepared for Your Market Gateway (Topquest Limited, UK). Qualified legal and financial-promotions compliance review is required prior to live production launch or commercial referral activation.
+          </p>
+        </div>
+      )}
+
+      <div className="mt-8 space-y-8">
+        {doc.sections.map((section) => (
+          <section key={section.heading} className="space-y-3">
+            <h2 className="font-serif text-2xl text-[#0F1B2D]">{section.heading}</h2>
+            {section.paragraphs.map((p, idx) => (
+              <p key={idx} className="text-sm text-[#2C3545] leading-relaxed">
+                {p}
+              </p>
+            ))}
+          </section>
+        ))}
+      </div>
+
+      <div className="mt-12 pt-6 border-t border-[#E6E2DA] flex flex-wrap gap-6 text-xs font-mono text-[#5B6472]">
+        <Link to="/legal/risk-disclosure" className="hover:text-[#1A4B84]">Risk Disclosure</Link>
+        <Link to="/legal/affiliate-disclosure" className="hover:text-[#1A4B84]">Affiliate Disclosure</Link>
+        <Link to="/legal/privacy" className="hover:text-[#1A4B84]">Privacy Policy</Link>
+        <Link to="/legal/cookies" className="hover:text-[#1A4B84]">Cookie Policy</Link>
+        <Link to="/legal/terms" className="hover:text-[#1A4B84]">Terms of Use</Link>
+        <Link to="/legal/corporate" className="hover:text-[#1A4B84]">Legal Information</Link>
+      </div>
+    </div>
+  );
+}
+
+export function ContactPage() {
+  usePageMeta(
+    'Contact Your Market Gateway',
+    'Submit factual corrections, regulatory evidence updates, or general enquiries to the Your Market Gateway research team.'
+  );
+
+  const { jurisdictions, selectedCountry } = useYmg();
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [subject, setSubject] = useState('');
+  const [countryCode, setCountryCode] = useState(selectedCountry);
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [submittedId, setSubmittedId] = useState<number | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await apiSend<{ id: number; status: string }>('/api/public/contact', 'POST', {
+        name,
+        email,
+        subject,
+        country_code: countryCode,
+        message,
+      });
+      setSubmittedId(res.id);
+      setName('');
+      setEmail('');
+      setSubject('');
+      setMessage('');
+    } catch (err: any) {
+      setError(err.message || 'Could not submit your message.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="max-w-[1060px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="pb-8 border-b border-[#E6E2DA] max-w-2xl">
+        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
+          Research Desk & Corporate Enquiries
+        </p>
+        <h1 className="font-serif text-4xl text-[#0F1B2D] tracking-tight">Contact Us</h1>
+        <p className="mt-3 text-base text-[#4A5568]">
+          Report a regulatory licence change, submit a broker factual correction with supporting official register links, or contact Topquest Limited regarding institutional enquiries.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 py-10">
+        <div className="lg:col-span-7">
+          {submittedId ? (
+            <div className="bg-white border border-[#146C43] p-6 space-y-3">
+              <div className="flex items-center gap-2 text-[#146C43]">
+                <CheckCircle2 className="w-5 h-5" />
+                <h2 className="font-serif text-xl text-[#0F1B2D]">Enquiry Recorded</h2>
+              </div>
+              <p className="text-sm text-[#4A5568]">
+                Thank you. Your submission has been logged in our editorial inbox (reference{' '}
+                <span className="font-mono text-[#0F1B2D]">#{submittedId}</span>). Please note that YMG cannot provide personalised financial advice or mediate disputes between traders and brokers.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSubmittedId(null)}
+                className="text-sm font-medium text-[#1A4B84] hover:underline cursor-pointer"
+              >
+                Submit another message
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="bg-white border border-[#E6E2DA] p-6 sm:p-8 space-y-5">
+              {error && (
+                <div className="bg-[#FEF2F2] border border-[#F5C2C7] text-[#B42318] px-4 py-3 text-sm">
+                  {error}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="contact-name" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                    Full Name *
+                  </label>
+                  <input
+                    id="contact-name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="contact-email" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                    Email Address *
+                  </label>
+                  <input
+                    id="contact-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="contact-subject" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                    Subject *
+                  </label>
+                  <input
+                    id="contact-subject"
+                    type="text"
+                    required
+                    minLength={3}
+                    placeholder="e.g. Regulatory register correction"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="contact-country" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                    Relevant Jurisdiction
+                  </label>
+                  <select
+                    id="contact-country"
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    className="w-full border border-[#D7D2C8] bg-white px-3 py-2 text-sm text-[#0F1B2D]"
+                  >
+                    <option value="">General / International</option>
+                    {jurisdictions.map((j) => (
+                      <option key={j.iso2} value={j.iso2}>
+                        {j.name} ({j.iso2})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="contact-message" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                  Message (include official register URLs for factual updates) *
+                </label>
+                <textarea
+                  id="contact-message"
+                  required
+                  minLength={10}
+                  rows={5}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="bg-[#0F1B2D] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#1A4B84] transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {submitting ? 'Submitting...' : 'Submit Enquiry'}
+              </button>
+            </form>
+          )}
+        </div>
+
+        <aside className="lg:col-span-5 space-y-6">
+          <div className="border-t border-[#0F1B2D] pt-5">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#5B6472] mb-2">
+              Important Notice
+            </p>
+            <p className="text-sm text-[#4A5568] leading-relaxed">
+              Your Market Gateway is an independent research publisher operated by Topquest Limited (United Kingdom). We do not hold client funds, cannot access broker trading accounts, and cannot resolve withdrawal or account disputes on behalf of customers.
+            </p>
+            <p className="mt-3 text-sm text-[#4A5568] leading-relaxed">
+              If you have a dispute with a regulated broker, contact the broker’s formal complaints department first, followed by the relevant financial ombudsman or regulatory authority listed in our{' '}
+              <Link to="/regulators" className="text-[#1A4B84] underline">
+                Regulatory Authorities Directory
+              </Link>
+              .
+            </p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

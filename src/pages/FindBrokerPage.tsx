@@ -1,0 +1,385 @@
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Scale, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
+import { useYmg, usePageMeta } from '../context/YmgContext';
+import { apiGet, formatEligibilityLabel, statusColorClass } from '../lib/api';
+import { BrokerLogo } from '../components/BrokerLogo';
+
+export function FindBrokerPage() {
+  usePageMeta(
+    'Find a Broker — Jurisdiction-Aware Discovery Engine',
+    'Identify regulated financial brokers relevant to your country of residence, financial products, trading platforms, and account preferences.'
+  );
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { jurisdictions, selectedCountry, setSelectedCountry, compareSlugs, toggleCompareSlug } = useYmg();
+
+  const initialQueryCountry = searchParams.get('country')?.trim().toUpperCase() || '';
+  const [country, setCountry] = useState(initialQueryCountry || selectedCountry || 'GB');
+  const [product, setProduct] = useState(searchParams.get('product') || 'forex');
+  const [experience, setExperience] = useState('intermediate');
+  const [platform, setPlatform] = useState('');
+  const [currency, setCurrency] = useState('');
+  const [islamic, setIslamic] = useState(false);
+  const [demo, setDemo] = useState(false);
+  const [automated, setAutomated] = useState(false);
+
+  const [results, setResults] = useState<any[]>([]);
+  const [jurisdictionInfo, setJurisdictionInfo] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!initialQueryCountry && selectedCountry && selectedCountry !== country) {
+      setCountry(selectedCountry);
+    }
+  }, [selectedCountry]);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    params.set('country', country);
+    if (product) params.set('product', product);
+    if (platform) params.set('platform', platform);
+    if (currency) params.set('currency', currency);
+    if (islamic) params.set('islamic', 'true');
+    if (demo) params.set('demo', 'true');
+    if (automated) params.set('automated', 'true');
+    params.set('onlyVerifiedForCountry', 'true');
+
+    setSearchParams(
+      { country, ...(product ? { product } : {}) },
+      { replace: true }
+    );
+
+    setLoading(true);
+    apiGet<{ brokers: any[]; selectedJurisdiction: any }>(`/api/public/brokers?${params.toString()}`)
+      .then((res) => {
+        setResults(res.brokers);
+        setJurisdictionInfo(res.selectedJurisdiction);
+      })
+      .catch(() => setResults([]))
+      .finally(() => setLoading(false));
+  }, [country, product, platform, currency, islamic, demo, automated]);
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-6 py-10">
+      <div className="pb-8 border-b border-[#E2DED6]">
+        <p className="text-xs font-medium text-[#1A4B84] mb-1">Guided Informational Discovery</p>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">
+          Find a Broker by Jurisdiction &amp; Product
+        </h1>
+        <p className="text-sm sm:text-base text-[#374151] mt-2 max-w-3xl">
+          Specify your country of residence and market preferences to view brokers with verified legal entities and product permissions. Discovery results are purely factual and informational — never personalised investment advice.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mt-8 items-start">
+        {/* Preferences Panel */}
+        <aside className="lg:col-span-4 bg-white border border-[#E2DED6] rounded-md p-6 space-y-5">
+          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">Your Circumstances</h2>
+
+          <div>
+            <label htmlFor="disc-country" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+              1. Country of Residence (Manual Override)
+            </label>
+            <select
+              id="disc-country"
+              value={country}
+              onChange={(e) => {
+                setCountry(e.target.value);
+                setSelectedCountry(e.target.value);
+              }}
+              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+            >
+              {jurisdictions.map((j) => (
+                <option key={j.iso2} value={j.iso2}>
+                  {j.flag_emoji} {j.name} ({j.iso2})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="disc-product" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+              2. Financial Product of Interest
+            </label>
+            <select
+              id="disc-product"
+              value={product}
+              onChange={(e) => setProduct(e.target.value)}
+              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+            >
+              <option value="">Any Verified Product</option>
+              <option value="forex">Forex (Spot &amp; Margin FX)</option>
+              <option value="cfds">Contracts for Difference (CFDs)</option>
+              <option value="equities">Equities (Cash Shares)</option>
+              <option value="etfs">ETFs</option>
+              <option value="indices">Stock Market Indices</option>
+              <option value="commodities">Commodities</option>
+              <option value="precious-metals">Precious Metals</option>
+              <option value="bonds">Bonds</option>
+              <option value="futures-options">Futures &amp; Options</option>
+              <option value="crypto-derivatives">Crypto Derivatives (Where Permitted)</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="disc-experience" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+              3. Trading Experience Context
+            </label>
+            <select
+              id="disc-experience"
+              value={experience}
+              onChange={(e) => setExperience(e.target.value)}
+              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+            >
+              <option value="beginner">New / Learning Markets (prioritise demo &amp; education)</option>
+              <option value="intermediate">Active Retail Trader</option>
+              <option value="advanced">Experienced / Multi-Asset &amp; API</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="disc-platform" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+              4. Preferred Trading Platform
+            </label>
+            <select
+              id="disc-platform"
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+            >
+              <option value="">No Preference</option>
+              <option value="metatrader 4">MetaTrader 4 (MT4)</option>
+              <option value="metatrader 5">MetaTrader 5 (MT5)</option>
+              <option value="ctrader">cTrader</option>
+              <option value="tradingview">TradingView</option>
+              <option value="proprietary">Proprietary Web / Mobile</option>
+              <option value="trader workstation">Trader Workstation (TWS)</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="disc-currency" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+              5. Account Base Currency
+            </label>
+            <select
+              id="disc-currency"
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+            >
+              <option value="">Any Supported Currency</option>
+              <option value="GBP">GBP — British Pound</option>
+              <option value="USD">USD — US Dollar</option>
+              <option value="EUR">EUR — Euro</option>
+              <option value="AUD">AUD — Australian Dollar</option>
+              <option value="SGD">SGD — Singapore Dollar</option>
+              <option value="CHF">CHF — Swiss Franc</option>
+              <option value="CAD">CAD — Canadian Dollar</option>
+              <option value="JPY">JPY — Japanese Yen</option>
+              <option value="ZAR">ZAR — South African Rand</option>
+              <option value="KES">KES — Kenyan Shilling</option>
+              <option value="INR">INR — Indian Rupee</option>
+            </select>
+          </div>
+
+          <fieldset className="space-y-2.5 pt-2 border-t border-[#F1EFEA]">
+            <legend className="text-xs font-semibold text-[#0F1B2D] mb-1">6. Account Features</legend>
+            <label className="flex items-center gap-2 text-xs text-[#374151] cursor-pointer">
+              <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
+              <span>Demo / Paper Trading Account</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs text-[#374151] cursor-pointer">
+              <input type="checkbox" checked={islamic} onChange={(e) => setIslamic(e.target.checked)} />
+              <span>Islamic (Swap-Free) Account Option</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs text-[#374151] cursor-pointer">
+              <input type="checkbox" checked={automated} onChange={(e) => setAutomated(e.target.checked)} />
+              <span>Automated / API Trading Support</span>
+            </label>
+          </fieldset>
+        </aside>
+
+        {/* Results Pane */}
+        <div className="lg:col-span-8 space-y-5">
+          {/* Jurisdiction & Product Regulatory Notice */}
+          {jurisdictionInfo && (
+            <div className="bg-white border border-[#E2DED6] rounded-md p-5 text-xs text-[#374151] space-y-2">
+              <div className="flex items-center justify-between gap-4 flex-wrap">
+                <p className="font-semibold text-sm text-[#0F1B2D]">
+                  {jurisdictionInfo.flag_emoji} {jurisdictionInfo.name} Regulatory Context
+                </p>
+                <Link
+                  to={`/countries/${jurisdictionInfo.slug}`}
+                  className="text-[#1A4B84] font-medium hover:underline"
+                >
+                  Full {jurisdictionInfo.name} Guide →
+                </Link>
+              </div>
+              <p className="leading-relaxed">{jurisdictionInfo.cfd_regulation}</p>
+              {country === 'US' && product === 'cfds' && (
+                <p className="flex items-start gap-2 text-[#B42318] font-medium pt-1">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>Over-the-counter CFDs are prohibited for US retail investors. Select Forex, Equities, or Futures &amp; Options to view US-regulated firms.</span>
+                </p>
+              )}
+              {country === 'GB' && product === 'crypto-derivatives' && (
+                <p className="flex items-start gap-2 text-[#B42318] font-medium pt-1">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>The UK FCA permanently prohibits the sale of crypto-asset derivatives (including crypto CFDs) to UK retail consumers.</span>
+                </p>
+              )}
+              {experience === 'beginner' && (
+                <p className="flex items-start gap-2 text-[#1A4B84] pt-1">
+                  <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>New to financial markets? Consider testing demo accounts and reading our <Link to="/education/why-your-brokers-legal-entity-matters" className="underline">Legal Entity &amp; Risk Guide</Link> before funding any brokerage account.</span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="space-y-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-40 bg-white border border-[#E2DED6] rounded-md animate-pulse" />
+              ))}
+            </div>
+          ) : results.length === 0 ? (
+            <div className="bg-white border border-[#E2DED6] rounded-md p-8 space-y-3">
+              <h3 className="font-serif text-xl font-semibold text-[#0F1B2D]">
+                No verified brokers match this exact jurisdiction and product combination
+              </h3>
+              <p className="text-sm text-[#374151] leading-relaxed">
+                This may be because the selected financial product is restricted in {jurisdictionInfo?.name || country}, because your selected jurisdiction is currently in research-only status, or because no verified entity matches every platform/currency constraint.
+              </p>
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlatform('');
+                    setCurrency('');
+                    setIslamic(false);
+                    setDemo(false);
+                    setAutomated(false);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0F1B2D] rounded-md"
+                >
+                  Clear Feature Filters
+                </button>
+                <Link
+                  to="/brokers"
+                  className="px-4 py-2 text-xs font-medium border border-[#D8D3C8] text-[#0F1B2D] rounded-md"
+                >
+                  Browse Full Global Directory
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <p className="text-xs text-[#5B6472] font-mono tabular-nums">
+                {results.length} informational match{results.length === 1 ? '' : 'es'} for {jurisdictionInfo?.name || country}
+              </p>
+              {results.map((b) => {
+                const ctx = b.jurisdictionContext;
+                const inCompare = compareSlugs.includes(b.slug);
+                return (
+                  <article
+                    key={b.slug}
+                    className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-4"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        <BrokerLogo
+                          slug={b.slug}
+                          name={b.name}
+                          monogram={b.brand_monogram}
+                          size="md"
+                        />
+                        <div>
+                          <h3 className="font-serif text-xl font-semibold text-[#0F1B2D]">
+                            <Link to={`/brokers/${b.slug}`} className="hover:text-[#1A4B84]">
+                              {b.name}
+                            </Link>
+                          </h3>
+                          <p className="text-xs text-[#5B6472]">
+                            <span className={`font-semibold ${statusColorClass(ctx?.eligibilityStatus || 'unverified')}`}>
+                              {formatEligibilityLabel(ctx?.eligibilityStatus || 'unverified')}
+                            </span>
+                            <span aria-hidden="true"> · </span>
+                            <span>{ctx?.applicableLegalEntity}</span>
+                            <span aria-hidden="true"> · </span>
+                            <span className="font-mono">{ctx?.regulator} {ctx?.licenceNumber}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleCompareSlug(b.slug)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border whitespace-nowrap ${
+                            inCompare
+                              ? 'bg-[#1A4B84]/10 border-[#1A4B84] text-[#1A4B84]'
+                              : 'border-[#D8D3C8] text-[#0F1B2D]'
+                          }`}
+                        >
+                          <Scale className="w-3.5 h-3.5" />
+                          <span>{inCompare ? 'Selected' : 'Compare'}</span>
+                        </button>
+                        <Link
+                          to={`/brokers/${b.slug}`}
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded whitespace-nowrap"
+                        >
+                          View Profile
+                        </Link>
+                      </div>
+                    </div>
+
+                    {/* Transparent "Why this broker appears" explanation */}
+                    <div className="bg-[#F9F8F6] border border-[#ECE8DF] rounded p-3.5 text-xs space-y-1.5">
+                      <p className="font-semibold text-[#0F1B2D]">Why this broker appears in your results:</p>
+                      <p className="text-[#374151]">{ctx?.explanation}</p>
+                      {b.matchReasons?.length > 0 && (
+                        <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-[#146C43]">
+                          {b.matchReasons.map((r: string, i: number) => (
+                            <li key={i} className="inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>{r}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs pt-2 border-t border-[#F1EFEA]">
+                      <div>
+                        <dt className="text-[#5B6472]">Leverage Cap ({country})</dt>
+                        <dd className="font-mono text-[#0F1B2D] mt-0.5">{ctx?.leverageCap || 'Not verified'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#5B6472]">Min. Deposit</dt>
+                        <dd className="font-mono tabular-nums text-[#0F1B2D] mt-0.5">
+                          {b.minDeposit !== null ? `${b.minDepositCurrency} ${b.minDeposit}` : 'Not verified'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#5B6472]">Typical EUR/USD</dt>
+                        <dd className="font-mono text-[#0F1B2D] mt-0.5">{b.typicalSpreadEurUsd}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-[#5B6472]">Demo / Islamic</dt>
+                        <dd className="text-[#0F1B2D] mt-0.5">
+                          {b.demo_account_available} / {b.islamic_account_available}
+                        </dd>
+                      </div>
+                    </dl>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

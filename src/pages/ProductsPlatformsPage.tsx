@@ -1,0 +1,261 @@
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { usePageMeta } from '../context/YmgContext';
+import { apiGet } from '../lib/api';
+import { BrokerLogo } from '../components/BrokerLogo';
+
+export function ProductsIndexPage() {
+  usePageMeta(
+    'Financial Products & Market Instruments',
+    'Structured guides explaining forex, CFDs, cash equities, ETFs, indices, commodities, bonds, futures, options, and ownership vs derivative risk.'
+  );
+
+  const [products, setProducts] = useState<any[]>([]);
+  const [filterType, setFilterType] = useState<'all' | 'cash' | 'derivative'>('all');
+
+  useEffect(() => {
+    apiGet<{ products: any[] }>('/api/public/products')
+      .then((res) => setProducts(res.products))
+      .catch(() => {});
+  }, []);
+
+  const filtered = products.filter((p) => {
+    if (filterType === 'cash') return p.is_derivative === 0;
+    if (filterType === 'derivative') return p.is_derivative === 1;
+    return true;
+  });
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-8">
+      <div className="pb-6 border-b border-[#E2DED6] space-y-3">
+        <p className="text-xs font-medium text-[#1A4B84]">Financial Product Architecture</p>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">
+          Financial Products &amp; Asset Classes
+        </h1>
+        <p className="text-sm sm:text-base text-[#374151] max-w-3xl">
+          Permission to offer one financial instrument never authorises another. Understand the structural difference between direct ownership of underlying securities and leveraged derivative contracts before choosing a broker.
+        </p>
+
+        <div className="flex items-center gap-1 p-1 bg-[#F1EFEA] rounded-md w-fit pt-1">
+          {[
+            { id: 'all', label: 'All Products' },
+            { id: 'derivative', label: 'Derivatives (Forex, CFDs, Futures)' },
+            { id: 'cash', label: 'Cash Ownership (Equities, ETFs, Bonds)' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilterType(tab.id as any)}
+              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                filterType === tab.id ? 'bg-white text-[#0F1B2D] shadow-sm' : 'text-[#5B6472] hover:text-[#0F1B2D]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {filtered.map((p) => (
+          <article key={p.slug} className="bg-white border border-[#E2DED6] rounded-md p-6 flex flex-col justify-between gap-4">
+            <div className="space-y-2.5">
+              <p className="text-xs text-[#5B6472]">
+                <span className="font-semibold text-[#1A4B84]">{p.category}</span>
+                <span aria-hidden="true"> · </span>
+                <span className={p.is_derivative ? 'text-[#9A5B13] font-medium' : 'text-[#146C43] font-medium'}>
+                  {p.is_derivative ? 'Derivative Exposure' : 'Direct / Custodial Underlying Ownership'}
+                </span>
+              </p>
+              <h2 className="font-serif text-xl font-semibold text-[#0F1B2D]">
+                <Link to={`/products/${p.slug}`} className="hover:text-[#1A4B84]">
+                  {p.name}
+                </Link>
+              </h2>
+              <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.description}</p>
+              <p className="text-xs text-[#5B6472] leading-relaxed">
+                <strong className="text-[#0F1B2D]">Ownership distinction: </strong>
+                {p.ownership_distinction}
+              </p>
+            </div>
+            <div className="pt-3 border-t border-[#F1EFEA] flex items-center justify-between text-xs font-medium">
+              <Link to={`/products/${p.slug}`} className="text-[#1A4B84] hover:underline">
+                Product Risks &amp; Broker Availability →
+              </Link>
+              <Link to={`/find-a-broker?product=${p.slug}`} className="text-[#5B6472] hover:text-[#0F1B2D]">
+                Find Brokers
+              </Link>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function ProductDetailPage() {
+  const { slug } = useParams<{ slug: string }>();
+  const [data, setData] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    apiGet<any>(`/api/public/products/${encodeURIComponent(slug)}`)
+      .then(setData)
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [slug]);
+
+  usePageMeta(
+    data?.product ? data.product.name : 'Financial Product',
+    data?.product?.description || 'Product mechanics, risks, regulatory rules, and broker availability.'
+  );
+
+  if (loading) return <div className="max-w-[1280px] mx-auto px-6 py-12"><div className="h-64 bg-white border border-[#E2DED6] rounded-md animate-pulse" /></div>;
+  if (!data?.product) return <div className="max-w-[1280px] mx-auto px-6 py-16 text-center"><h1 className="font-serif text-2xl">Product Not Found</h1></div>;
+
+  const { product: p, availability } = data;
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-10">
+      <nav aria-label="Breadcrumb" className="text-xs text-[#5B6472] flex items-center gap-2">
+        <Link to="/" className="hover:text-[#0F1B2D]">Home</Link>
+        <span>/</span>
+        <Link to="/products" className="hover:text-[#0F1B2D]">Financial Products</Link>
+        <span>/</span>
+        <span className="text-[#0F1B2D] font-medium">{p.name}</span>
+      </nav>
+
+      <header className="bg-white border border-[#E2DED6] rounded-md p-6 sm:p-8 space-y-3">
+        <p className="text-xs font-medium text-[#1A4B84]">
+          {p.category} · {p.is_derivative ? 'Derivative Instrument' : 'Underlying Asset Ownership'}
+        </p>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">{p.name}</h1>
+        <p className="text-sm sm:text-base text-[#374151] leading-relaxed max-w-4xl">{p.description}</p>
+      </header>
+
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
+          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">Ownership vs Derivative Distinction</h2>
+          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.ownership_distinction}</p>
+        </div>
+        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
+          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">How the Product Works</h2>
+          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.how_it_works}</p>
+        </div>
+        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
+          <h2 className="font-serif text-lg font-semibold text-[#B42318]">Principal Risks</h2>
+          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.principal_risks}</p>
+        </div>
+        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
+          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">Regulatory Considerations &amp; Restrictions</h2>
+          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">
+            {p.regulatory_considerations} {p.customer_restrictions}
+          </p>
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="font-serif text-2xl font-semibold text-[#0F1B2D]">
+          Verified Entity-Level Availability ({availability.length})
+        </h2>
+        <div className="bg-white border border-[#E2DED6] rounded-md overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E2DED6] bg-[#F9F8F6] text-[#5B6472]">
+                <th className="py-3 px-4 font-semibold">Broker</th>
+                <th className="py-3 px-4 font-semibold">Verified Legal Entity</th>
+                <th className="py-3 px-4 font-semibold">Jurisdiction</th>
+                <th className="py-3 px-4 font-semibold">Leverage Cap</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1EFEA]">
+              {availability.map((row: any, i: number) => (
+                <tr key={i}>
+                  <td className="py-3 px-4 font-semibold">
+                    <Link to={`/brokers/${row.slug}`} className="inline-flex items-center gap-2.5 text-[#1A4B84] hover:underline">
+                      <BrokerLogo
+                        slug={row.slug}
+                        name={row.name}
+                        monogram={row.brand_monogram}
+                        size="xs"
+                      />
+                      <span>{row.name}</span>
+                    </Link>
+                  </td>
+                  <td className="py-3 px-4 text-[#0F1B2D]">{row.legal_name}</td>
+                  <td className="py-3 px-4">{row.flag_emoji} {row.jurisdiction_name}</td>
+                  <td className="py-3 px-4 font-mono text-[#0F1B2D]">{row.leverage_cap}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function PlatformsPage() {
+  usePageMeta(
+    'Trading Platforms Compared',
+    'Compare MetaTrader 4, MetaTrader 5, cTrader, TradingView, Trader Workstation (TWS), and proprietary broker trading platforms.'
+  );
+
+  const [platforms, setPlatforms] = useState<any[]>([]);
+
+  useEffect(() => {
+    apiGet<{ platforms: any[] }>('/api/public/platforms')
+      .then((res) => setPlatforms(res.platforms))
+      .catch(() => {});
+  }, []);
+
+  return (
+    <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-8">
+      <div className="pb-6 border-b border-[#E2DED6]">
+        <p className="text-xs font-medium text-[#1A4B84] mb-1">Execution Software Overview</p>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">Trading Platforms</h1>
+        <p className="text-sm sm:text-base text-[#374151] mt-2 max-w-3xl">
+          Understand the differences between third-party trading terminals (MT4, MT5, cTrader, TradingView) and broker-engineered proprietary platforms.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {platforms.map((pl) => (
+          <article key={pl.slug} className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-3">
+            <p className="text-xs text-[#5B6472]">
+              <span className="font-semibold text-[#1A4B84]">{pl.vendor}</span>
+              <span aria-hidden="true"> · </span>
+              <span className="capitalize">{pl.platform_type.replace('_', ' ')}</span>
+            </p>
+            <h2 className="font-serif text-xl font-semibold text-[#0F1B2D]">{pl.name}</h2>
+            <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{pl.description}</p>
+            <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-[#F1EFEA] text-xs">
+              <div>
+                <dt className="text-[#5B6472]">Supported Devices</dt>
+                <dd className="text-[#0F1B2D] mt-0.5">{pl.supported_os.join(', ')}</dd>
+              </div>
+              <div>
+                <dt className="text-[#5B6472]">Automated Trading</dt>
+                <dd className="text-[#0F1B2D] mt-0.5">{pl.automated_trading ? 'Supported' : 'Manual / Limited'}</dd>
+              </div>
+              <div className="col-span-2">
+                <dt className="text-[#5B6472]">Charting &amp; Tools</dt>
+                <dd className="text-[#374151] mt-0.5">{pl.charting_tools}</dd>
+              </div>
+            </dl>
+            <div className="pt-2">
+              <Link
+                to={`/brokers`}
+                className="text-xs font-semibold text-[#1A4B84] hover:underline"
+              >
+                Filter brokers supporting this platform →
+              </Link>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

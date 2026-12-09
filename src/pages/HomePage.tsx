@@ -5,6 +5,7 @@ import { useYmg, usePageMeta } from '../context/YmgContext';
 import { apiGet, asArray, YMG_IMAGES, formatAdmissionLabel, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { EditorialImage } from '../components/EditorialImage';
 import { BrokerLogo } from '../components/BrokerLogo';
+import { HeroAtlanticGlobe } from '../components/HeroAtlanticGlobe';
 
 interface Stats {
   jurisdictionsTotal: number;
@@ -64,9 +65,9 @@ export function HomePage() {
   return (
     <div>
       {/* 2-Column Balanced Institutional Hero */}
-      <section className="ymg-hero-surface border-b border-[#E2DDD3]">
+      <section className="ymg-hero-surface border-b border-[#E2DDD3] overflow-x-clip">
         <div className="max-w-[1280px] mx-auto px-6 py-14 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
             <div className="lg:col-span-7 flex flex-col justify-between space-y-8">
               <div className="space-y-5">
                 <div className="flex items-center gap-3">
@@ -148,15 +149,8 @@ export function HomePage() {
               </form>
             </div>
 
-            <div className="lg:col-span-5">
-              <div className="h-72 lg:h-full rounded-xl overflow-hidden bg-[#101D30] border border-[#101D30]/20 ring-1 ring-[#C4A269]/25 shadow-[0_22px_48px_-18px_rgba(16,29,48,0.34)]">
-                <EditorialImage
-                  src={YMG_IMAGES.heroGlobe}
-                  alt="Illuminated global financial intelligence globe with international connectivity arcs representing cross-border broker regulation"
-                  className="h-72 lg:h-full"
-                  priority
-                />
-              </div>
+            <div className="lg:col-span-5 flex items-center justify-center lg:-mr-6">
+              <HeroAtlanticGlobe />
             </div>
           </div>
 

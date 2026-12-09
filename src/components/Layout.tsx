@@ -4,6 +4,7 @@ import { Search, Menu, X, Scale, Globe, AlertTriangle, RotateCcw } from 'lucide-
 import { useYmg } from '../context/YmgContext';
 import { apiGet, asArray } from '../lib/api';
 import { BrokerLogo } from './BrokerLogo';
+import { YmgLogo, YmgLogoMark } from './YmgLogo';
 
 interface SearchResults {
   query: string;
@@ -68,7 +69,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }, []);
 
   if (isAdminRoute) {
-    return <div className="min-h-screen bg-[#F9F8F6] text-[#0F1B2D]">{children}</div>;
+    return <div className="min-h-screen bg-[#F8F7F3] text-[#101D30]">{children}</div>;
   }
 
   const navLinks = [
@@ -90,22 +91,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
       searchResults.glossary.length > 0);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F9F8F6] text-[#0F1B2D]">
+    <div className="min-h-screen flex flex-col bg-[#F8F7F3] text-[#101D30]">
       {/* Strictly 3-Zone Top Bar Contract */}
-      <header className="bg-white border-b border-[#E2DED6]">
-        <div className="max-w-[1280px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element brand wordmark */}
+      <header className="bg-white/95 backdrop-blur-sm border-t-2 border-t-[#C4A269] border-b border-[#E2DDD3] shadow-[0_1px_2px_rgba(16,29,48,0.03)]">
+        <div className="max-w-[1280px] mx-auto px-6 h-[72px] flex items-center justify-between gap-8">
+          {/* Zone 1: Single-line brand lockup */}
           <Link
             to="/"
-            className="font-serif text-xl font-semibold tracking-tight text-[#0F1B2D] whitespace-nowrap shrink-0"
+            aria-label="Your Market Gateway Home"
+            className="inline-flex items-center whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
           >
-            Your Market Gateway
+            <YmgLogo size="md" showWordmark />
           </Link>
 
           {/* Zone 2: 5 concise single-line navigation links */}
           <nav
             aria-label="Primary Navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#374151]"
+            className="hidden md:flex items-center gap-8 text-sm font-medium text-[#334155]"
           >
             {navLinks.map((item) => {
               const active = location.pathname.startsWith(item.to);
@@ -113,10 +115,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors border-b ${
+                  className={`whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
                     active
-                      ? 'text-[#0F1B2D] border-[#1A4B84]'
-                      : 'border-transparent hover:text-[#0F1B2D] hover:border-[#0F1B2D]/30'
+                      ? 'text-[#101D30] font-semibold border-[#C4A269]'
+                      : 'border-transparent hover:text-[#101D30] hover:border-[#C4A269]/45'
                   }`}
                 >
                   {item.label}
@@ -129,7 +131,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3 shrink-0">
             <Link
               to="/find-a-broker"
-              className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-sm font-medium text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center justify-center px-4.5 py-2.5 text-sm font-medium text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg shadow-xs transition-colors duration-200 whitespace-nowrap shrink-0"
             >
               Find a Broker
             </Link>
@@ -137,7 +139,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               type="button"
               aria-label="Toggle navigation menu"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="md:hidden inline-flex items-center justify-center w-10 h-10 text-[#0F1B2D] border border-[#E2DED6] rounded-md"
+              className="md:hidden inline-flex items-center justify-center w-10 h-10 text-[#101D30] border border-[#E2DDD3] rounded-lg hover:bg-[#F8F7F3] transition-colors"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -146,20 +148,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         {/* Mobile navigation drawer */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-[#E2DED6] bg-white px-6 py-4 space-y-3">
+          <div className="md:hidden border-t border-[#E2DDD3] bg-white px-6 py-4 space-y-2 shadow-md">
             {navLinks.map((item) => (
               <Link
                 key={item.to}
                 to={item.to}
-                className="block py-2 text-base font-medium text-[#0F1B2D] border-b border-[#F1EFEA]"
+                className="block py-2.5 text-base font-medium text-[#101D30] border-b border-[#EFECE5] hover:text-[#365B78] transition-colors"
               >
                 {item.label}
               </Link>
             ))}
-            <div className="pt-2 flex flex-col gap-2">
+            <div className="pt-3 flex flex-col gap-2">
               <Link
                 to="/find-a-broker"
-                className="inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium text-white bg-[#0F1B2D] rounded-md"
+                className="inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg transition-colors"
               >
                 Find a Broker
               </Link>
@@ -169,18 +171,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Operational Utility Bar: Country Selector, Global Search & Comparison Tray */}
-      <div className="bg-[#F1EFEA]/70 border-b border-[#E2DED6]">
-        <div className="max-w-[1280px] mx-auto px-6 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#374151]">
+      <div className="bg-[#EFECE5]/65 border-b border-[#E2DDD3]">
+        <div className="max-w-[1280px] mx-auto px-6 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs text-[#334155]">
           <div className="flex items-center gap-3 flex-wrap">
-            <label htmlFor="global-country-select" className="inline-flex items-center gap-1.5 font-medium text-[#0F1B2D]">
-              <Globe className="w-3.5 h-3.5 text-[#1A4B84]" />
+            <label htmlFor="global-country-select" className="inline-flex items-center gap-1.5 font-medium text-[#101D30]">
+              <Globe className="w-3.5 h-3.5 text-[#365B78]" />
               <span>Your jurisdiction:</span>
             </label>
             <select
               id="global-country-select"
               value={selectedCountry}
               onChange={(e) => setSelectedCountry(e.target.value)}
-              className="bg-white border border-[#D8D3C8] rounded px-2.5 py-1 text-xs font-medium text-[#0F1B2D] focus:border-[#1A4B84]"
+              className="bg-white border border-[#D8D2C6] rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#101D30] focus:border-[#365B78] shadow-2xs transition-colors"
             >
               {jurisdictions.map((j) => (
                 <option key={j.iso2} value={j.iso2}>
@@ -188,14 +190,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </option>
               ))}
             </select>
-            <span className="hidden lg:inline text-[#5B6472]">
+            <span className="hidden lg:inline text-[#5A6577]">
               Informational research only · Not investment advice
             </span>
           </div>
 
           <div className="flex items-center gap-4 flex-1 sm:flex-initial justify-end">
             <div ref={searchRef} className="relative w-full sm:w-64 md:w-80">
-              <Search className="w-3.5 h-3.5 text-[#5B6472] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#5A6577] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 aria-label="Search brokers, legal entities, licences, countries, regulators, or glossary"
@@ -206,27 +208,27 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   setSearchOpen(true);
                 }}
                 placeholder="Search brokers, FRN/AFSL, countries..."
-                className="w-full bg-white border border-[#D8D3C8] rounded pl-8 pr-3 py-1 text-xs text-[#0F1B2D] placeholder:text-[#757E8B] focus:border-[#1A4B84]"
+                className="w-full bg-white border border-[#D8D2C6] rounded-lg pl-8.5 pr-3 py-1.5 text-xs text-[#101D30] placeholder:text-[#757E8B] focus:border-[#365B78] shadow-2xs transition-colors"
               />
               {searchOpen && searchQuery.trim().length >= 2 && (
-                <div className="absolute right-0 mt-1.5 w-full sm:w-[420px] bg-white border border-[#D8D3C8] rounded-md shadow-lg z-50 max-h-[420px] overflow-y-auto p-3 text-left">
+                <div className="absolute right-0 mt-2 w-full sm:w-[420px] bg-white border border-[#D8D2C6] rounded-xl shadow-[0_14px_34px_-10px_rgba(16,29,48,0.18)] z-50 max-h-[420px] overflow-y-auto p-3.5 text-left">
                   {!hasResults ? (
-                    <p className="text-xs text-[#5B6472] py-4 text-center">
+                    <p className="text-xs text-[#5A6577] py-4 text-center">
                       No verified records found for “{searchQuery}”.
                     </p>
                   ) : (
                     <div className="space-y-3">
                       {searchResults.brokers.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#5B6472] mb-1">Brokers</p>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Brokers</p>
                           {searchResults.brokers.map((b) => (
                             <button
                               key={b.slug}
                               type="button"
                               onClick={() => navigate(`/brokers/${b.slug}`)}
-                              className="w-full text-left px-2 py-1.5 hover:bg-[#F9F8F6] rounded flex items-center justify-between text-xs"
+                              className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg flex items-center justify-between text-xs transition-colors"
                             >
-                              <span className="inline-flex items-center gap-2 font-medium text-[#0F1B2D]">
+                              <span className="inline-flex items-center gap-2 font-medium text-[#101D30]">
                                 <BrokerLogo
                                   slug={b.slug}
                                   name={b.name}
@@ -235,23 +237,23 @@ export function Layout({ children }: { children: React.ReactNode }) {
                                 />
                                 <span>{b.name}</span>
                               </span>
-                              <span className="text-[#5B6472]">{b.headquarters}</span>
+                              <span className="text-[#5A6577]">{b.headquarters}</span>
                             </button>
                           ))}
                         </div>
                       )}
                       {searchResults.legalEntities.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#5B6472] mb-1">Legal Entities & Licences</p>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Legal Entities & Licences</p>
                           {searchResults.legalEntities.map((le, idx) => (
                             <button
                               key={`${le.broker_slug}-${idx}`}
                               type="button"
                               onClick={() => navigate(`/brokers/${le.broker_slug}`)}
-                              className="w-full text-left px-2 py-1.5 hover:bg-[#F9F8F6] rounded flex items-center justify-between gap-2 text-xs"
+                              className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg flex items-center justify-between gap-2 text-xs transition-colors"
                             >
-                              <span className="font-medium text-[#0F1B2D] truncate">{le.legal_name}</span>
-                              <span className="font-mono text-[11px] text-[#1A4B84] shrink-0">
+                              <span className="font-medium text-[#101D30] truncate">{le.legal_name}</span>
+                              <span className="font-mono text-[11px] text-[#365B78] shrink-0">
                                 {le.regulator} {le.licence_number}
                               </span>
                             </button>
@@ -260,13 +262,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       )}
                       {searchResults.jurisdictions.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#5B6472] mb-1">Jurisdictions</p>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Jurisdictions</p>
                           {searchResults.jurisdictions.map((j) => (
                             <button
                               key={j.slug}
                               type="button"
                               onClick={() => navigate(`/countries/${j.slug}`)}
-                              className="w-full text-left px-2 py-1.5 hover:bg-[#F9F8F6] rounded text-xs font-medium text-[#0F1B2D]"
+                              className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg text-xs font-medium text-[#101D30] transition-colors"
                             >
                               {j.flag_emoji} {j.name} ({j.iso2})
                             </button>
@@ -275,29 +277,29 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       )}
                       {searchResults.regulators.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#5B6472] mb-1">Regulatory Authorities</p>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Regulatory Authorities</p>
                           {searchResults.regulators.map((r) => (
                             <button
                               key={r.slug}
                               type="button"
                               onClick={() => navigate(`/regulators/${r.slug}`)}
-                              className="w-full text-left px-2 py-1.5 hover:bg-[#F9F8F6] rounded flex items-center justify-between text-xs"
+                              className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg flex items-center justify-between text-xs transition-colors"
                             >
-                              <span className="font-medium text-[#0F1B2D]">{r.abbreviation} — {r.official_name}</span>
-                              <span className="text-[#5B6472]">{r.jurisdiction_name}</span>
+                              <span className="font-medium text-[#101D30]">{r.abbreviation} — {r.official_name}</span>
+                              <span className="text-[#5A6577]">{r.jurisdiction_name}</span>
                             </button>
                           ))}
                         </div>
                       )}
                       {searchResults.articles.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#5B6472] mb-1">Education & Protection</p>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Education & Protection</p>
                           {searchResults.articles.map((a) => (
                             <button
                               key={a.slug}
                               type="button"
                               onClick={() => navigate(`/education/${a.slug}`)}
-                              className="w-full text-left px-2 py-1.5 hover:bg-[#F9F8F6] rounded text-xs font-medium text-[#0F1B2D]"
+                              className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg text-xs font-medium text-[#101D30] transition-colors"
                             >
                               {a.title}
                             </button>
@@ -306,13 +308,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
                       )}
                       {searchResults.glossary.length > 0 && (
                         <div>
-                          <p className="text-[11px] font-semibold text-[#5B6472] mb-1">Glossary</p>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Glossary</p>
                           {searchResults.glossary.map((g) => (
                             <button
                               key={g.slug}
                               type="button"
                               onClick={() => navigate(`/glossary?term=${g.slug}`)}
-                              className="w-full text-left px-2 py-1.5 hover:bg-[#F9F8F6] rounded text-xs font-medium text-[#0F1B2D]"
+                              className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg text-xs font-medium text-[#101D30] transition-colors"
                             >
                               {g.term}
                             </button>
@@ -327,9 +329,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
             <Link
               to="/compare"
-              className="inline-flex items-center gap-1.5 font-medium text-[#1A4B84] hover:text-[#0F1B2D] whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 font-semibold text-[#365B78] hover:text-[#101D30] whitespace-nowrap shrink-0 transition-colors"
             >
-              <Scale className="w-3.5 h-3.5" />
+              <Scale className="w-3.5 h-3.5 text-[#C4A269]" />
               <span className="tabular-nums">Compare ({compareSlugs.length})</span>
             </Link>
           </div>
@@ -348,7 +350,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={retryDataLoad}
-              className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-[#D8C39E] rounded font-medium text-[#0F1B2D] hover:bg-[#F9F8F6] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-[#D8C39E] rounded-lg font-medium text-[#101D30] hover:bg-[#F8F7F3] cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Retry
@@ -361,66 +363,69 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <main className="flex-1">{children}</main>
 
       {/* Institutional Risk Warning & Structured Footer */}
-      <footer className="bg-[#0F1B2D] text-[#D8DEE9] mt-20">
+      <footer className="bg-[#101D30] text-[#D8DEE9] mt-20 border-t-2 border-t-[#C4A269]/80">
         <div className="border-b border-white/10">
-          <div className="max-w-[1280px] mx-auto px-6 py-6 text-xs leading-relaxed text-[#CBD5E1]">
-            <p className="font-semibold text-white mb-1">Important Risk & Independence Notice</p>
+          <div className="max-w-[1280px] mx-auto px-6 py-7 text-xs leading-relaxed text-[#CBD5E1]">
+            <p className="font-semibold text-[#E5CFA3] tracking-wide mb-1.5">Important Risk & Independence Notice</p>
             <p>
               Your Market Gateway (yourmarketgateway.com), operated by Topquest Limited (United Kingdom), is an independent financial markets information, broker research, comparison, and trader education platform. We are not a financial broker, investment manager, financial adviser, or trading execution venue. Trading leveraged products such as foreign exchange (forex) and Contracts for Difference (CFDs) involves a high risk of rapid capital loss and may not be suitable for all investors. Regulatory protections, leverage ceilings, product availability, and compensation schemes depend strictly on the specific broker legal entity and your jurisdiction of residence.
             </p>
           </div>
         </div>
 
-        <div className="max-w-[1280px] mx-auto px-6 py-12 grid grid-cols-2 md:grid-cols-4 gap-8 text-sm">
+        <div className="max-w-[1280px] mx-auto px-6 py-14 grid grid-cols-2 md:grid-cols-4 gap-8 text-sm">
           <div>
-            <p className="font-serif text-base font-semibold text-white mb-3">Discovery & Markets</p>
-            <ul className="space-y-2 text-[#CBD5E1]">
-              <li><Link to="/find-a-broker" className="hover:text-white">Find a Broker</Link></li>
-              <li><Link to="/brokers" className="hover:text-white">Broker Directory</Link></li>
-              <li><Link to="/compare" className="hover:text-white">Compare Brokers</Link></li>
-              <li><Link to="/countries" className="hover:text-white">Countries & Jurisdictions</Link></li>
-              <li><Link to="/regulators" className="hover:text-white">Regulatory Authorities</Link></li>
-              <li><Link to="/products" className="hover:text-white">Financial Products</Link></li>
-              <li><Link to="/platforms" className="hover:text-white">Trading Platforms</Link></li>
+            <p className="font-serif text-base font-semibold text-white mb-3.5">Discovery & Markets</p>
+            <ul className="space-y-2.5 text-[#CBD5E1]">
+              <li><Link to="/find-a-broker" className="hover:text-white transition-colors">Find a Broker</Link></li>
+              <li><Link to="/brokers" className="hover:text-white transition-colors">Broker Directory</Link></li>
+              <li><Link to="/compare" className="hover:text-white transition-colors">Compare Brokers</Link></li>
+              <li><Link to="/countries" className="hover:text-white transition-colors">Countries & Jurisdictions</Link></li>
+              <li><Link to="/regulators" className="hover:text-white transition-colors">Regulatory Authorities</Link></li>
+              <li><Link to="/products" className="hover:text-white transition-colors">Financial Products</Link></li>
+              <li><Link to="/platforms" className="hover:text-white transition-colors">Trading Platforms</Link></li>
             </ul>
           </div>
 
           <div>
-            <p className="font-serif text-base font-semibold text-white mb-3">Education & Protection</p>
-            <ul className="space-y-2 text-[#CBD5E1]">
-              <li><Link to="/education" className="hover:text-white">Education Centre</Link></li>
-              <li><Link to="/trader-protection" className="hover:text-white">Trader Protection Centre</Link></li>
-              <li><Link to="/glossary" className="hover:text-white">Financial Glossary</Link></li>
-              <li><Link to="/faq" className="hover:text-white">Frequently Asked Questions</Link></li>
+            <p className="font-serif text-base font-semibold text-white mb-3.5">Education & Protection</p>
+            <ul className="space-y-2.5 text-[#CBD5E1]">
+              <li><Link to="/education" className="hover:text-white transition-colors">Education Centre</Link></li>
+              <li><Link to="/trader-protection" className="hover:text-white transition-colors">Trader Protection Centre</Link></li>
+              <li><Link to="/glossary" className="hover:text-white transition-colors">Financial Glossary</Link></li>
+              <li><Link to="/faq" className="hover:text-white transition-colors">Frequently Asked Questions</Link></li>
             </ul>
           </div>
 
           <div>
-            <p className="font-serif text-base font-semibold text-white mb-3">Standards & Trust</p>
-            <ul className="space-y-2 text-[#CBD5E1]">
-              <li><Link to="/about" className="hover:text-white">About Your Market Gateway</Link></li>
-              <li><Link to="/methodology" className="hover:text-white">Comparison & Research Methodology</Link></li>
-              <li><Link to="/legal/affiliate-disclosure" className="hover:text-white">Affiliate Disclosure</Link></li>
-              <li><Link to="/legal/risk-disclosure" className="hover:text-white">Financial Risk Disclosure</Link></li>
-              <li><Link to="/contact" className="hover:text-white">Contact Us</Link></li>
+            <p className="font-serif text-base font-semibold text-white mb-3.5">Standards & Trust</p>
+            <ul className="space-y-2.5 text-[#CBD5E1]">
+              <li><Link to="/about" className="hover:text-white transition-colors">About Your Market Gateway</Link></li>
+              <li><Link to="/methodology" className="hover:text-white transition-colors">Comparison & Research Methodology</Link></li>
+              <li><Link to="/legal/affiliate-disclosure" className="hover:text-white transition-colors">Affiliate Disclosure</Link></li>
+              <li><Link to="/legal/risk-disclosure" className="hover:text-white transition-colors">Financial Risk Disclosure</Link></li>
+              <li><Link to="/contact" className="hover:text-white transition-colors">Contact Us</Link></li>
             </ul>
           </div>
 
           <div>
-            <p className="font-serif text-base font-semibold text-white mb-3">Governance & Legal</p>
-            <ul className="space-y-2 text-[#CBD5E1]">
-              <li><Link to="/legal/privacy" className="hover:text-white">Privacy Policy</Link></li>
-              <li><Link to="/legal/cookies" className="hover:text-white">Cookie Policy</Link></li>
-              <li><Link to="/legal/terms" className="hover:text-white">Terms of Use</Link></li>
-              <li><Link to="/legal/corporate" className="hover:text-white">Corporate Legal Information</Link></li>
-              <li><Link to="/admin" className="hover:text-white text-[#93C5FD]">Administration Console</Link></li>
+            <p className="font-serif text-base font-semibold text-white mb-3.5">Governance & Legal</p>
+            <ul className="space-y-2.5 text-[#CBD5E1]">
+              <li><Link to="/legal/privacy" className="hover:text-white transition-colors">Privacy Policy</Link></li>
+              <li><Link to="/legal/cookies" className="hover:text-white transition-colors">Cookie Policy</Link></li>
+              <li><Link to="/legal/terms" className="hover:text-white transition-colors">Terms of Use</Link></li>
+              <li><Link to="/legal/corporate" className="hover:text-white transition-colors">Corporate Legal Information</Link></li>
+              <li><Link to="/admin" className="text-[#E5CFA3] hover:text-white transition-colors">Administration Console</Link></li>
             </ul>
           </div>
         </div>
 
-        <div className="border-t border-white/10">
+        <div className="border-t border-white/10 bg-[#0C1726]">
           <div className="max-w-[1280px] mx-auto px-6 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#94A3B8]">
-            <p>© {new Date().getFullYear()} Topquest Limited (United Kingdom). Operating Your Market Gateway (yourmarketgateway.com).</p>
+            <div className="flex items-center gap-3">
+              <YmgLogoMark size="sm" variant="dark" />
+              <p>© {new Date().getFullYear()} Topquest Limited (United Kingdom). Operating Your Market Gateway (yourmarketgateway.com).</p>
+            </div>
             <p>All commercial referral links disabled by default pending verified compliance approval.</p>
           </div>
         </div>

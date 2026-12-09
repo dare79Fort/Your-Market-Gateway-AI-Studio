@@ -5,15 +5,17 @@
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #F9F8F6;
+  --color-canvas: #F8F7F3;
   --color-surface: #FFFFFF;
-  --color-surface-muted: #F1EFEA;
-  --color-ink: #0F1B2D;
-  --color-ink-secondary: #374151;
-  --color-ink-muted: #5B6472;
-  --color-hairline: #E2DED6;
-  --color-accent: #1A4B84;
-  --color-accent-hover: #133966;
+  --color-surface-muted: #EFECE5;
+  --color-ink: #101D30;
+  --color-ink-secondary: #334155;
+  --color-ink-muted: #5A6577;
+  --color-hairline: #E2DDD3;
+  --color-accent: #365B78;
+  --color-accent-hover: #26435A;
+  --color-gold: #C4A269;
+  --color-gold-muted: #A68449;
   --color-verified: #146C43;
   --color-caution: #9A5B13;
   --color-restricted: #B42318;
@@ -35,6 +37,39 @@
   *:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .ymg-hero-surface {
+    background: linear-gradient(180deg, #F8F7F3 0%, #FCFBF8 55%, #FFFFFF 100%);
+  }
+
+  .ymg-card {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-hairline);
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(16, 29, 48, 0.04);
+    transition: border-color 200ms ease, box-shadow 200ms ease, transform 200ms ease;
+  }
+
+  .ymg-card-interactive:hover {
+    border-color: #C4A269;
+    box-shadow: 0 10px 28px -12px rgba(16, 29, 48, 0.12);
+    transform: translateY(-2px);
+  }
+
+  .ymg-gold-rule {
+    display: inline-block;
+    width: 2.25rem;
+    height: 2px;
+    background-color: var(--color-gold);
+    border-radius: 9999px;
+  }
+
+  .ymg-gold-divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent 0%, rgba(196, 162, 105, 0.55) 20%, rgba(196, 162, 105, 0.55) 80%, transparent 100%);
   }
 }
 

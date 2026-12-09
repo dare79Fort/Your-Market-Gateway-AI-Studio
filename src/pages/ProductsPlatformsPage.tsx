@@ -26,17 +26,20 @@ export function ProductsIndexPage() {
   });
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-8">
-      <div className="pb-6 border-b border-[#E2DED6] space-y-3">
-        <p className="text-xs font-medium text-[#1A4B84]">Financial Product Architecture</p>
-        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">
+    <div className="max-w-[1280px] mx-auto px-6 py-12 space-y-8">
+      <div className="pb-6 border-b border-[#E2DDD3] space-y-3">
+        <div className="flex items-center gap-2.5">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-semibold text-[#365B78]">Financial Product Architecture</p>
+        </div>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#101D30]">
           Financial Products &amp; Asset Classes
         </h1>
-        <p className="text-sm sm:text-base text-[#374151] max-w-3xl">
+        <p className="text-sm sm:text-base text-[#334155] max-w-3xl leading-relaxed">
           Permission to offer one financial instrument never authorises another. Understand the structural difference between direct ownership of underlying securities and leveraged derivative contracts before choosing a broker.
         </p>
 
-        <div className="flex items-center gap-1 p-1 bg-[#F1EFEA] rounded-md w-fit pt-1">
+        <div className="flex items-center gap-1 p-1 bg-[#EFECE5] border border-[#DDD7CB] rounded-lg w-fit">
           {[
             { id: 'all', label: 'All Products' },
             { id: 'derivative', label: 'Derivatives (Forex, CFDs, Futures)' },
@@ -46,8 +49,8 @@ export function ProductsIndexPage() {
               key={tab.id}
               type="button"
               onClick={() => setFilterType(tab.id as any)}
-              className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                filterType === tab.id ? 'bg-white text-[#0F1B2D] shadow-sm' : 'text-[#5B6472] hover:text-[#0F1B2D]'
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                filterType === tab.id ? 'bg-white text-[#101D30] shadow-xs' : 'text-[#5A6577] hover:text-[#101D30]'
               }`}
             >
               {tab.label}
@@ -58,31 +61,31 @@ export function ProductsIndexPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {filtered.map((p) => (
-          <article key={p.slug} className="bg-white border border-[#E2DED6] rounded-md p-6 flex flex-col justify-between gap-4">
+          <article key={p.slug} className="ymg-card ymg-card-interactive p-6 flex flex-col justify-between gap-4">
             <div className="space-y-2.5">
-              <p className="text-xs text-[#5B6472]">
-                <span className="font-semibold text-[#1A4B84]">{p.category}</span>
+              <p className="text-xs text-[#5A6577]">
+                <span className="font-semibold text-[#365B78]">{p.category}</span>
                 <span aria-hidden="true"> · </span>
                 <span className={p.is_derivative ? 'text-[#9A5B13] font-medium' : 'text-[#146C43] font-medium'}>
                   {p.is_derivative ? 'Derivative Exposure' : 'Direct / Custodial Underlying Ownership'}
                 </span>
               </p>
-              <h2 className="font-serif text-xl font-semibold text-[#0F1B2D]">
-                <Link to={`/products/${p.slug}`} className="hover:text-[#1A4B84]">
+              <h2 className="font-serif text-xl font-semibold text-[#101D30]">
+                <Link to={`/products/${p.slug}`} className="hover:text-[#365B78] transition-colors">
                   {p.name}
                 </Link>
               </h2>
-              <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.description}</p>
-              <p className="text-xs text-[#5B6472] leading-relaxed">
-                <strong className="text-[#0F1B2D]">Ownership distinction: </strong>
+              <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">{p.description}</p>
+              <p className="text-xs text-[#5A6577] leading-relaxed">
+                <strong className="text-[#101D30]">Ownership distinction: </strong>
                 {p.ownership_distinction}
               </p>
             </div>
-            <div className="pt-3 border-t border-[#F1EFEA] flex items-center justify-between text-xs font-medium">
-              <Link to={`/products/${p.slug}`} className="text-[#1A4B84] hover:underline">
+            <div className="pt-3 border-t border-[#EFECE5] flex items-center justify-between text-xs font-medium">
+              <Link to={`/products/${p.slug}`} className="text-[#365B78] hover:text-[#101D30] hover:underline transition-colors">
                 Product Risks &amp; Broker Availability →
               </Link>
-              <Link to={`/find-a-broker?product=${p.slug}`} className="text-[#5B6472] hover:text-[#0F1B2D]">
+              <Link to={`/find-a-broker?product=${p.slug}`} className="text-[#5A6577] hover:text-[#101D30] transition-colors">
                 Find Brokers
               </Link>
             </div>
@@ -112,69 +115,69 @@ export function ProductDetailPage() {
     data?.product?.description || 'Product mechanics, risks, regulatory rules, and broker availability.'
   );
 
-  if (loading) return <div className="max-w-[1280px] mx-auto px-6 py-12"><div className="h-64 bg-white border border-[#E2DED6] rounded-md animate-pulse" /></div>;
-  if (!data?.product) return <div className="max-w-[1280px] mx-auto px-6 py-16 text-center"><h1 className="font-serif text-2xl">Product Not Found</h1></div>;
+  if (loading) return <div className="max-w-[1280px] mx-auto px-6 py-12"><div className="h-64 bg-white border border-[#E2DDD3] rounded-xl animate-pulse" /></div>;
+  if (!data?.product) return <div className="max-w-[1280px] mx-auto px-6 py-16 text-center"><h1 className="font-serif text-2xl text-[#101D30]">Product Not Found</h1></div>;
 
   const { product: p, availability } = data;
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-10">
-      <nav aria-label="Breadcrumb" className="text-xs text-[#5B6472] flex items-center gap-2">
-        <Link to="/" className="hover:text-[#0F1B2D]">Home</Link>
+    <div className="max-w-[1280px] mx-auto px-6 py-12 space-y-10">
+      <nav aria-label="Breadcrumb" className="text-xs text-[#5A6577] flex items-center gap-2">
+        <Link to="/" className="hover:text-[#101D30] transition-colors">Home</Link>
         <span>/</span>
-        <Link to="/products" className="hover:text-[#0F1B2D]">Financial Products</Link>
+        <Link to="/products" className="hover:text-[#101D30] transition-colors">Financial Products</Link>
         <span>/</span>
-        <span className="text-[#0F1B2D] font-medium">{p.name}</span>
+        <span className="text-[#101D30] font-medium">{p.name}</span>
       </nav>
 
-      <header className="bg-white border border-[#E2DED6] rounded-md p-6 sm:p-8 space-y-3">
-        <p className="text-xs font-medium text-[#1A4B84]">
+      <header className="ymg-card border-t-2 border-t-[#C4A269] p-6 sm:p-8 space-y-3">
+        <p className="text-xs font-semibold text-[#365B78]">
           {p.category} · {p.is_derivative ? 'Derivative Instrument' : 'Underlying Asset Ownership'}
         </p>
-        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">{p.name}</h1>
-        <p className="text-sm sm:text-base text-[#374151] leading-relaxed max-w-4xl">{p.description}</p>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#101D30]">{p.name}</h1>
+        <p className="text-sm sm:text-base text-[#334155] leading-relaxed max-w-4xl">{p.description}</p>
       </header>
 
       <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
-          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">Ownership vs Derivative Distinction</h2>
-          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.ownership_distinction}</p>
+        <div className="ymg-card p-6 space-y-2">
+          <h2 className="font-serif text-lg font-semibold text-[#101D30]">Ownership vs Derivative Distinction</h2>
+          <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">{p.ownership_distinction}</p>
         </div>
-        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
-          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">How the Product Works</h2>
-          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.how_it_works}</p>
+        <div className="ymg-card p-6 space-y-2">
+          <h2 className="font-serif text-lg font-semibold text-[#101D30]">How the Product Works</h2>
+          <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">{p.how_it_works}</p>
         </div>
-        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
+        <div className="ymg-card p-6 space-y-2">
           <h2 className="font-serif text-lg font-semibold text-[#B42318]">Principal Risks</h2>
-          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{p.principal_risks}</p>
+          <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">{p.principal_risks}</p>
         </div>
-        <div className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-2">
-          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">Regulatory Considerations &amp; Restrictions</h2>
-          <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">
+        <div className="ymg-card p-6 space-y-2">
+          <h2 className="font-serif text-lg font-semibold text-[#101D30]">Regulatory Considerations &amp; Restrictions</h2>
+          <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">
             {p.regulatory_considerations} {p.customer_restrictions}
           </p>
         </div>
       </section>
 
       <section className="space-y-4">
-        <h2 className="font-serif text-2xl font-semibold text-[#0F1B2D]">
+        <h2 className="font-serif text-2xl font-semibold text-[#101D30]">
           Verified Entity-Level Availability ({availability.length})
         </h2>
-        <div className="bg-white border border-[#E2DED6] rounded-md overflow-x-auto">
+        <div className="ymg-card overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E2DED6] bg-[#F9F8F6] text-[#5B6472]">
-                <th className="py-3 px-4 font-semibold">Broker</th>
-                <th className="py-3 px-4 font-semibold">Verified Legal Entity</th>
-                <th className="py-3 px-4 font-semibold">Jurisdiction</th>
-                <th className="py-3 px-4 font-semibold">Leverage Cap</th>
+              <tr className="border-b border-[#E2DDD3] bg-[#F8F7F3] text-[#5A6577]">
+                <th className="py-3.5 px-4 font-semibold">Broker</th>
+                <th className="py-3.5 px-4 font-semibold">Verified Legal Entity</th>
+                <th className="py-3.5 px-4 font-semibold">Jurisdiction</th>
+                <th className="py-3.5 px-4 font-semibold">Leverage Cap</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F1EFEA]">
+            <tbody className="divide-y divide-[#EFECE5]">
               {availability.map((row: any, i: number) => (
-                <tr key={i}>
-                  <td className="py-3 px-4 font-semibold">
-                    <Link to={`/brokers/${row.slug}`} className="inline-flex items-center gap-2.5 text-[#1A4B84] hover:underline">
+                <tr key={i} className="hover:bg-[#FCFBF9] transition-colors">
+                  <td className="py-3.5 px-4 font-semibold">
+                    <Link to={`/brokers/${row.slug}`} className="inline-flex items-center gap-2.5 text-[#365B78] hover:text-[#101D30] hover:underline transition-colors">
                       <BrokerLogo
                         slug={row.slug}
                         name={row.name}
@@ -184,9 +187,9 @@ export function ProductDetailPage() {
                       <span>{row.name}</span>
                     </Link>
                   </td>
-                  <td className="py-3 px-4 text-[#0F1B2D]">{row.legal_name}</td>
-                  <td className="py-3 px-4">{row.flag_emoji} {row.jurisdiction_name}</td>
-                  <td className="py-3 px-4 font-mono text-[#0F1B2D]">{row.leverage_cap}</td>
+                  <td className="py-3.5 px-4 text-[#101D30]">{row.legal_name}</td>
+                  <td className="py-3.5 px-4">{row.flag_emoji} {row.jurisdiction_name}</td>
+                  <td className="py-3.5 px-4 font-mono text-[#101D30]">{row.leverage_cap}</td>
                 </tr>
               ))}
             </tbody>
@@ -212,43 +215,46 @@ export function PlatformsPage() {
   }, []);
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-8">
-      <div className="pb-6 border-b border-[#E2DED6]">
-        <p className="text-xs font-medium text-[#1A4B84] mb-1">Execution Software Overview</p>
-        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">Trading Platforms</h1>
-        <p className="text-sm sm:text-base text-[#374151] mt-2 max-w-3xl">
+    <div className="max-w-[1280px] mx-auto px-6 py-12 space-y-8">
+      <div className="pb-6 border-b border-[#E2DDD3]">
+        <div className="flex items-center gap-2.5 mb-1.5">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-semibold text-[#365B78]">Execution Software Overview</p>
+        </div>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#101D30]">Trading Platforms</h1>
+        <p className="text-sm sm:text-base text-[#334155] mt-2.5 max-w-3xl leading-relaxed">
           Understand the differences between third-party trading terminals (MT4, MT5, cTrader, TradingView) and broker-engineered proprietary platforms.
         </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {platforms.map((pl) => (
-          <article key={pl.slug} className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-3">
-            <p className="text-xs text-[#5B6472]">
-              <span className="font-semibold text-[#1A4B84]">{pl.vendor}</span>
+          <article key={pl.slug} className="ymg-card ymg-card-interactive p-6 space-y-3">
+            <p className="text-xs text-[#5A6577]">
+              <span className="font-semibold text-[#365B78]">{pl.vendor}</span>
               <span aria-hidden="true"> · </span>
               <span className="capitalize">{pl.platform_type.replace('_', ' ')}</span>
             </p>
-            <h2 className="font-serif text-xl font-semibold text-[#0F1B2D]">{pl.name}</h2>
-            <p className="text-xs sm:text-sm text-[#374151] leading-relaxed">{pl.description}</p>
-            <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-[#F1EFEA] text-xs">
+            <h2 className="font-serif text-xl font-semibold text-[#101D30]">{pl.name}</h2>
+            <p className="text-xs sm:text-sm text-[#334155] leading-relaxed">{pl.description}</p>
+            <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-[#EFECE5] text-xs">
               <div>
-                <dt className="text-[#5B6472]">Supported Devices</dt>
-                <dd className="text-[#0F1B2D] mt-0.5">{pl.supported_os.join(', ')}</dd>
+                <dt className="text-[#5A6577]">Supported Devices</dt>
+                <dd className="text-[#101D30] mt-0.5">{pl.supported_os.join(', ')}</dd>
               </div>
               <div>
-                <dt className="text-[#5B6472]">Automated Trading</dt>
-                <dd className="text-[#0F1B2D] mt-0.5">{pl.automated_trading ? 'Supported' : 'Manual / Limited'}</dd>
+                <dt className="text-[#5A6577]">Automated Trading</dt>
+                <dd className="text-[#101D30] mt-0.5">{pl.automated_trading ? 'Supported' : 'Manual / Limited'}</dd>
               </div>
               <div className="col-span-2">
-                <dt className="text-[#5B6472]">Charting &amp; Tools</dt>
-                <dd className="text-[#374151] mt-0.5">{pl.charting_tools}</dd>
+                <dt className="text-[#5A6577]">Charting &amp; Tools</dt>
+                <dd className="text-[#334155] mt-0.5">{pl.charting_tools}</dd>
               </div>
             </dl>
             <div className="pt-2">
               <Link
                 to={`/brokers`}
-                className="text-xs font-semibold text-[#1A4B84] hover:underline"
+                className="text-xs font-semibold text-[#365B78] hover:text-[#101D30] hover:underline transition-colors"
               >
                 Filter brokers supporting this platform →
               </Link>

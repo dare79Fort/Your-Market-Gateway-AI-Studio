@@ -36,7 +36,7 @@ export function BrokerLogo({
     return (
       <div
         className={`${sz.box} bg-white ${
-          onDark ? 'ring-1 ring-white/25 shadow-sm' : 'border border-[#D6DCE5] shadow-2xs'
+          onDark ? 'ring-1 ring-white/25 shadow-sm' : 'border border-[#E2DDD3] shadow-2xs'
         } flex items-center justify-center shrink-0 overflow-hidden select-none ${className}`}
       >
         <img
@@ -57,7 +57,7 @@ export function BrokerLogo({
       className={`${sz.box} ${
         onDark
           ? 'bg-white/10 border border-white/20 text-white'
-          : 'bg-[#0F1B2D] text-white'
+          : 'bg-[#101D30] text-white'
       } font-serif font-bold ${sz.text} flex items-center justify-center shrink-0 select-none ${className}`}
       aria-label={`${name} monogram`}
     >

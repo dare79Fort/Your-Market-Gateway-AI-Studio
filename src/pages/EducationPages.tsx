@@ -52,7 +52,7 @@ function renderInlineBold(text: string): React.ReactNode {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
-        <strong key={idx} className="font-semibold text-[#0F1B2D]">
+        <strong key={idx} className="font-semibold text-[#101D30]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -65,18 +65,18 @@ function SafeArticleBody({ markdown }: { markdown: string }) {
   const blocks = useMemo(() => markdown.split(/\n\n+/).map((b) => b.trim()).filter(Boolean), [markdown]);
 
   return (
-    <div className="space-y-5 text-[15px] leading-relaxed text-[#2C3545]">
+    <div className="space-y-5 text-[15px] leading-relaxed text-[#334155]">
       {blocks.map((block, idx) => {
         if (block.startsWith('### ')) {
           return (
-            <h3 key={idx} className="font-serif text-xl font-medium text-[#0F1B2D] pt-3">
+            <h3 key={idx} className="font-serif text-xl font-medium text-[#101D30] pt-3">
               {block.slice(4)}
             </h3>
           );
         }
         if (block.startsWith('## ')) {
           return (
-            <h2 key={idx} className="font-serif text-2xl font-medium text-[#0F1B2D] pt-4 border-t border-[#E6E2DA]">
+            <h2 key={idx} className="font-serif text-2xl font-medium text-[#101D30] pt-4 border-t border-[#E2DDD3]">
               {block.slice(3)}
             </h2>
           );
@@ -84,7 +84,7 @@ function SafeArticleBody({ markdown }: { markdown: string }) {
         const lines = block.split('\n');
         if (lines.every((l) => l.trim().startsWith('- ') || l.trim().startsWith('* '))) {
           return (
-            <ul key={idx} className="space-y-2.5 pl-5 list-disc marker:text-[#1A4B84]">
+            <ul key={idx} className="space-y-2.5 pl-5 list-disc marker:text-[#365B78]">
               {lines.map((line, i) => (
                 <li key={i}>{renderInlineBold(line.trim().slice(2))}</li>
               ))}
@@ -93,7 +93,7 @@ function SafeArticleBody({ markdown }: { markdown: string }) {
         }
         if (lines.every((l) => /^\d+\.\s/.test(l.trim()))) {
           return (
-            <ol key={idx} className="space-y-2.5 pl-5 list-decimal marker:text-[#1A4B84] marker:font-mono marker:text-xs">
+            <ol key={idx} className="space-y-2.5 pl-5 list-decimal marker:text-[#365B78] marker:font-mono marker:text-xs">
               {lines.map((line, i) => (
                 <li key={i}>{renderInlineBold(line.trim().replace(/^\d+\.\s/, ''))}</li>
               ))}
@@ -141,25 +141,28 @@ export function EducationCentrePage() {
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
       {/* Header split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-[#E6E2DA] items-end">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-10 border-b border-[#E2DDD3] items-end">
         <div className="lg:col-span-7">
-          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
-            Independent Financial Education
-          </p>
-          <h1 className="font-serif text-4xl sm:text-5xl text-[#0F1B2D] tracking-tight leading-[1.08]">
+          <div className="flex items-center gap-2.5 mb-3">
+            <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+            <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
+              Independent Financial Education
+            </p>
+          </div>
+          <h1 className="font-serif text-4xl sm:text-5xl text-[#101D30] tracking-tight leading-[1.08]">
             Trader Education Centre
           </h1>
-          <p className="mt-4 text-base text-[#4A5568] max-w-2xl leading-relaxed">
+          <p className="mt-4 text-base text-[#334155] max-w-2xl leading-relaxed">
             Evidence-based guides on how brokerage regulation works, how spreads and financing costs compound, and how to separate product ownership from leveraged derivatives. Educational material only — never investment advice.
           </p>
           <div className="mt-6 flex flex-wrap gap-6 text-sm">
-            <Link to="/trader-protection" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1.5">
+            <Link to="/trader-protection" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1.5 transition-colors">
               Trader Protection Centre <ArrowRight className="w-4 h-4" />
             </Link>
-            <Link to="/glossary" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1.5">
+            <Link to="/glossary" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1.5 transition-colors">
               Financial Glossary <ArrowRight className="w-4 h-4" />
             </Link>
-            <Link to="/faq" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1.5">
+            <Link to="/faq" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1.5 transition-colors">
               Frequently Asked Questions <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
@@ -168,13 +171,13 @@ export function EducationCentrePage() {
           <EditorialImage
             src={YMG_IMAGES.educationDesk}
             alt="Financial research desk with notebooks and market reference materials"
-            className="w-full h-56 object-cover border border-[#E6E2DA]"
+            className="w-full h-56 object-cover rounded-xl border border-[#E2DDD3] shadow-[0_12px_28px_-14px_rgba(16,29,48,0.18)]"
           />
         </div>
       </div>
 
       {/* Filters */}
-      <div className="py-6 border-b border-[#E6E2DA] flex flex-wrap items-center justify-between gap-4">
+      <div className="py-6 border-b border-[#E2DDD3] flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-5 text-sm">
           {categories.map((cat) => (
             <button
@@ -183,8 +186,8 @@ export function EducationCentrePage() {
               onClick={() => setCategory(cat)}
               className={`pb-1 transition-colors cursor-pointer ${
                 category === cat
-                  ? 'text-[#0F1B2D] font-semibold border-b-2 border-[#1A4B84]'
-                  : 'text-[#5B6472] hover:text-[#0F1B2D]'
+                  ? 'text-[#101D30] font-semibold border-b-2 border-[#C4A269]'
+                  : 'text-[#5A6577] hover:text-[#101D30]'
               }`}
             >
               {cat || 'All Topics'}
@@ -193,14 +196,14 @@ export function EducationCentrePage() {
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <label htmlFor="edu-type-select" className="text-[#5B6472] uppercase font-mono">
+          <label htmlFor="edu-type-select" className="text-[#5A6577] uppercase font-mono">
             Format
           </label>
           <select
             id="edu-type-select"
             value={contentType}
             onChange={(e) => setContentType(e.target.value)}
-            className="border border-[#D7D2C8] bg-white px-3 py-1.5 text-sm text-[#0F1B2D]"
+            className="border border-[#D8D2C6] bg-white rounded-lg px-3 py-1.5 text-sm text-[#101D30] focus:border-[#365B78]"
           >
             <option value="">All formats</option>
             <option value="guide">Guide</option>
@@ -213,31 +216,31 @@ export function EducationCentrePage() {
 
       {/* Articles list */}
       {loading ? (
-        <p className="py-12 text-sm text-[#5B6472]">Loading published educational material...</p>
+        <p className="py-12 text-sm text-[#5A6577]">Loading published educational material...</p>
       ) : articles.length === 0 ? (
-        <div className="py-12 border-b border-[#E6E2DA]">
-          <p className="text-sm text-[#5B6472]">No published articles match the selected filter.</p>
+        <div className="py-12 border-b border-[#E2DDD3]">
+          <p className="text-sm text-[#5A6577]">No published articles match the selected filter.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-10 py-10">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 py-10">
           {articles.map((article) => (
-            <article key={article.id} className="flex flex-col justify-between border-t border-[#E6E2DA] pt-5">
+            <article key={article.id} className="ymg-card ymg-card-interactive p-6 flex flex-col justify-between">
               <div>
-                <p className="text-xs font-mono uppercase tracking-wider text-[#5B6472]">
+                <p className="text-xs font-mono uppercase tracking-wider text-[#5A6577]">
                   {article.category} · {article.content_type} · {article.reading_time_minutes} min read
                 </p>
-                <h2 className="mt-2 font-serif text-xl font-medium text-[#0F1B2D] leading-snug">
-                  <Link to={`/education/${article.slug}`} className="hover:text-[#1A4B84] transition-colors">
+                <h2 className="mt-2 font-serif text-xl font-medium text-[#101D30] leading-snug">
+                  <Link to={`/education/${article.slug}`} className="hover:text-[#365B78] transition-colors">
                     {article.title}
                   </Link>
                 </h2>
-                <p className="mt-3 text-sm text-[#4A5568] leading-relaxed">{article.summary}</p>
+                <p className="mt-3 text-sm text-[#334155] leading-relaxed">{article.summary}</p>
               </div>
-              <div className="mt-5 pt-4 border-t border-[#EEEAE2] flex items-center justify-between text-xs text-[#5B6472]">
+              <div className="mt-5 pt-4 border-t border-[#EFECE5] flex items-center justify-between text-xs text-[#5A6577]">
                 <span>{article.author_name}</span>
                 <Link
                   to={`/education/${article.slug}`}
-                  className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1"
+                  className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors"
                 >
                   Read guide <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
@@ -278,7 +281,7 @@ export function ArticleDetailPage() {
     return (
       <div className="max-w-[900px] mx-auto px-4 sm:px-6 py-16">
         <p className="text-sm text-[#B42318] mb-4">{error}</p>
-        <Link to="/education" className="text-sm text-[#1A4B84] hover:underline inline-flex items-center gap-1.5">
+        <Link to="/education" className="text-sm text-[#365B78] hover:underline inline-flex items-center gap-1.5">
           <ArrowLeft className="w-4 h-4" /> Return to Education Centre
         </Link>
       </div>
@@ -287,7 +290,7 @@ export function ArticleDetailPage() {
 
   if (!data) {
     return (
-      <div className="max-w-[900px] mx-auto px-4 sm:px-6 py-16 text-sm text-[#5B6472]">
+      <div className="max-w-[900px] mx-auto px-4 sm:px-6 py-16 text-sm text-[#5A6577]">
         Loading guide...
       </div>
     );
@@ -300,7 +303,7 @@ export function ArticleDetailPage() {
       <div className="mb-8">
         <Link
           to="/education"
-          className="text-xs font-mono uppercase tracking-wider text-[#5B6472] hover:text-[#1A4B84] inline-flex items-center gap-1.5"
+          className="text-xs font-mono uppercase tracking-wider text-[#5A6577] hover:text-[#365B78] inline-flex items-center gap-1.5 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Education Centre
         </Link>
@@ -308,25 +311,25 @@ export function ArticleDetailPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
         <article className="lg:col-span-8">
-          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472]">
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
             {article.category} · {article.content_type} · {article.reading_time_minutes} min read
           </p>
-          <h1 className="mt-3 font-serif text-3xl sm:text-4xl text-[#0F1B2D] tracking-tight leading-tight">
+          <h1 className="mt-3 font-serif text-3xl sm:text-4xl text-[#101D30] tracking-tight leading-tight">
             {article.title}
           </h1>
-          <p className="mt-4 text-base text-[#4A5568] leading-relaxed">{article.summary}</p>
-          <div className="mt-5 pb-6 border-b border-[#E6E2DA] flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#5B6472] font-mono">
+          <p className="mt-4 text-base text-[#334155] leading-relaxed">{article.summary}</p>
+          <div className="mt-5 pb-6 border-b border-[#E2DDD3] flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#5A6577] font-mono">
             <span>Author: {article.author_name}</span>
             <span>Published: {article.published_at?.slice(0, 10) || 'Verified edition'}</span>
             <span>Status: Educational Information Only</span>
           </div>
 
           {article.key_takeaways && article.key_takeaways.length > 0 && (
-            <div className="my-8 bg-white border border-[#E6E2DA] p-6">
-              <p className="text-xs font-mono uppercase tracking-wider text-[#1A4B84] mb-3">
+            <div className="my-8 ymg-card border-t-2 border-t-[#C4A269] p-6">
+              <p className="text-xs font-mono uppercase tracking-wider text-[#365B78] mb-3">
                 Key Research Takeaways
               </p>
-              <ul className="space-y-2 text-sm text-[#2C3545] list-disc pl-5 marker:text-[#1A4B84]">
+              <ul className="space-y-2 text-sm text-[#334155] list-disc pl-5 marker:text-[#365B78]">
                 {article.key_takeaways.map((point, idx) => (
                   <li key={idx}>{point}</li>
                 ))}
@@ -338,25 +341,25 @@ export function ArticleDetailPage() {
             <SafeArticleBody markdown={article.body_markdown} />
           </div>
 
-          <div className="mt-10 pt-6 border-t border-[#E6E2DA] bg-[#F3F1EC] p-5 text-xs text-[#4A5568] leading-relaxed">
-            <strong className="text-[#0F1B2D]">Educational Notice:</strong> This material is published by Your Market Gateway (Topquest Limited, United Kingdom) solely for independent educational and informational purposes. It does not constitute financial, investment, tax, or legal advice, nor a recommendation to open an account or trade any financial instrument.
+          <div className="mt-10 rounded-xl border border-[#E2DDD3] bg-[#EFECE5]/80 p-5 text-xs text-[#334155] leading-relaxed">
+            <strong className="text-[#101D30]">Educational Notice:</strong> This material is published by Your Market Gateway (Topquest Limited, United Kingdom) solely for independent educational and informational purposes. It does not constitute financial, investment, tax, or legal advice, nor a recommendation to open an account or trade any financial instrument.
           </div>
         </article>
 
         <aside className="lg:col-span-4 space-y-8">
-          <div className="border-t border-[#0F1B2D] pt-5">
-            <p className="text-xs font-mono uppercase tracking-wider text-[#5B6472] mb-4">
+          <div className="border-t-2 border-[#C4A269] pt-5">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#5A6577] mb-4">
               Further Reading
             </p>
             <div className="space-y-5">
               {related.map((item) => (
-                <div key={item.slug} className="border-b border-[#E6E2DA] pb-4 last:border-b-0">
-                  <p className="text-[11px] font-mono uppercase text-[#5B6472]">
+                <div key={item.slug} className="border-b border-[#E2DDD3] pb-4 last:border-b-0">
+                  <p className="text-[11px] font-mono uppercase text-[#5A6577]">
                     {item.category} · {item.reading_time_minutes} min
                   </p>
                   <Link
                     to={`/education/${item.slug}`}
-                    className="mt-1 block font-serif text-base text-[#0F1B2D] hover:text-[#1A4B84]"
+                    className="mt-1 block font-serif text-base text-[#101D30] hover:text-[#365B78] transition-colors"
                   >
                     {item.title}
                   </Link>
@@ -365,19 +368,19 @@ export function ArticleDetailPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-[#E6E2DA] p-6">
-            <p className="text-xs font-mono uppercase tracking-wider text-[#5B6472] mb-2">
+          <div className="ymg-card p-6">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#5A6577] mb-2">
               Apply What You Learned
             </p>
-            <h3 className="font-serif text-lg text-[#0F1B2D]">Verify a Broker’s Legal Entity</h3>
-            <p className="mt-2 text-sm text-[#4A5568] leading-relaxed">
+            <h3 className="font-serif text-lg text-[#101D30]">Verify a Broker’s Legal Entity</h3>
+            <p className="mt-2 text-sm text-[#334155] leading-relaxed">
               Check which exact legal entity, regulator, and compensation scheme applies to your country of residence before depositing funds.
             </p>
             <div className="mt-4 flex flex-col gap-2 text-sm">
-              <Link to="/find-a-broker" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1">
+              <Link to="/find-a-broker" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors">
                 Open Guided Broker Discovery <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link to="/regulators" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1">
+              <Link to="/regulators" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors">
                 Browse Official Regulatory Registers <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
@@ -435,58 +438,61 @@ export function TraderProtectionPage() {
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="pb-10 border-b border-[#E6E2DA] max-w-3xl">
-        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#B42318] mb-3">
-          Consumer Safeguards & Regulatory Literacy
-        </p>
-        <h1 className="font-serif text-4xl sm:text-5xl text-[#0F1B2D] tracking-tight leading-[1.08]">
+      <div className="pb-10 border-b border-[#E2DDD3] max-w-3xl">
+        <div className="flex items-center gap-2.5 mb-3">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#B42318]">
+            Consumer Safeguards & Regulatory Literacy
+          </p>
+        </div>
+        <h1 className="font-serif text-4xl sm:text-5xl text-[#101D30] tracking-tight leading-[1.08]">
           Trader Protection Centre
         </h1>
-        <p className="mt-4 text-base text-[#4A5568] leading-relaxed">
+        <p className="mt-4 text-base text-[#334155] leading-relaxed">
           Practical verification protocols for confirming whether a financial broker is genuinely authorised in your jurisdiction, detecting clone firms, and understanding the boundaries of statutory investor protection.
         </p>
       </div>
 
       {/* 4-step verification checklist */}
-      <section className="py-12 border-b border-[#E6E2DA]">
+      <section className="py-12 border-b border-[#E2DDD3]">
         <div className="flex items-center gap-2 mb-6">
           <ShieldCheck className="w-5 h-5 text-[#146C43]" />
-          <h2 className="font-serif text-2xl text-[#0F1B2D]">Four-Step Independent Verification Protocol</h2>
+          <h2 className="font-serif text-2xl text-[#101D30]">Four-Step Independent Verification Protocol</h2>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {verificationSteps.map((item) => (
-            <div key={item.step} className="bg-white border border-[#E6E2DA] p-6">
-              <p className="font-mono text-xs text-[#1A4B84] mb-2">STEP {item.step}</p>
-              <h3 className="font-serif text-lg text-[#0F1B2D]">{item.title}</h3>
-              <p className="mt-2.5 text-sm text-[#4A5568] leading-relaxed">{item.body}</p>
+            <div key={item.step} className="ymg-card border-t-2 border-t-[#C4A269]/75 p-6">
+              <p className="font-mono text-xs text-[#365B78] mb-2">STEP {item.step}</p>
+              <h3 className="font-serif text-lg text-[#101D30]">{item.title}</h3>
+              <p className="mt-2.5 text-sm text-[#334155] leading-relaxed">{item.body}</p>
             </div>
           ))}
         </div>
       </section>
 
       {/* Red flags */}
-      <section className="py-12 border-b border-[#E6E2DA] grid grid-cols-1 lg:grid-cols-12 gap-10">
+      <section className="py-12 border-b border-[#E2DDD3] grid grid-cols-1 lg:grid-cols-12 gap-10">
         <div className="lg:col-span-5">
           <div className="flex items-center gap-2 mb-3">
             <ShieldAlert className="w-5 h-5 text-[#B42318]" />
-            <h2 className="font-serif text-2xl text-[#0F1B2D]">Common Scam & Clone-Firm Warning Signs</h2>
+            <h2 className="font-serif text-2xl text-[#101D30]">Common Scam & Clone-Firm Warning Signs</h2>
           </div>
-          <p className="text-sm text-[#4A5568] leading-relaxed">
+          <p className="text-sm text-[#334155] leading-relaxed">
             If a trading platform displays any of these characteristics, pause all transfers immediately and check the official warning register published by your domestic financial regulator.
           </p>
           <div className="mt-6">
             <Link
               to="/regulators"
-              className="inline-flex items-center gap-2 bg-[#0F1B2D] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#1A4B84] transition-colors"
+              className="inline-flex items-center gap-2 bg-[#101D30] text-white px-5 py-2.5 text-sm font-medium hover:bg-[#365B78] rounded-lg transition-colors"
             >
               Inspect Official Regulatory Registers <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         </div>
         <div className="lg:col-span-7">
-          <ul className="divide-y divide-[#E6E2DA] border-t border-b border-[#E6E2DA] bg-white">
+          <ul className="divide-y divide-[#EFECE5] ymg-card overflow-hidden">
             {redFlags.map((flag, idx) => (
-              <li key={idx} className="p-4 text-sm text-[#2C3545] flex items-start gap-3">
+              <li key={idx} className="p-4 text-sm text-[#334155] flex items-start gap-3">
                 <span className="font-mono text-xs text-[#B42318] pt-0.5 tabular-nums">0{idx + 1}</span>
                 <span>{flag}</span>
               </li>
@@ -498,19 +504,19 @@ export function TraderProtectionPage() {
       {/* Protection briefings */}
       {articles.length > 0 && (
         <section className="py-12">
-          <h2 className="font-serif text-2xl text-[#0F1B2D] mb-6">Protection Briefings & Guides</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <h2 className="font-serif text-2xl text-[#101D30] mb-6">Protection Briefings & Guides</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {articles.map((a) => (
-              <div key={a.id} className="border-t border-[#E6E2DA] pt-5">
-                <p className="text-xs font-mono uppercase text-[#5B6472]">
+              <div key={a.id} className="ymg-card ymg-card-interactive p-6">
+                <p className="text-xs font-mono uppercase text-[#5A6577]">
                   {a.category} · {a.reading_time_minutes} min read
                 </p>
-                <h3 className="mt-2 font-serif text-xl text-[#0F1B2D]">
-                  <Link to={`/education/${a.slug}`} className="hover:text-[#1A4B84]">
+                <h3 className="mt-2 font-serif text-xl text-[#101D30]">
+                  <Link to={`/education/${a.slug}`} className="hover:text-[#365B78] transition-colors">
                     {a.title}
                   </Link>
                 </h3>
-                <p className="mt-2 text-sm text-[#4A5568] leading-relaxed">{a.summary}</p>
+                <p className="mt-2 text-sm text-[#334155] leading-relaxed">{a.summary}</p>
               </div>
             ))}
           </div>
@@ -543,27 +549,30 @@ export function GlossaryPage() {
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="pb-8 border-b border-[#E6E2DA] max-w-3xl">
-        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
-          Reference Dictionary
-        </p>
-        <h1 className="font-serif text-4xl text-[#0F1B2D] tracking-tight">
+      <div className="pb-8 border-b border-[#E2DDD3] max-w-3xl">
+        <div className="flex items-center gap-2.5 mb-3">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
+            Reference Dictionary
+          </p>
+        </div>
+        <h1 className="font-serif text-4xl text-[#101D30] tracking-tight">
           Financial & Regulatory Glossary
         </h1>
-        <p className="mt-3 text-base text-[#4A5568]">
+        <p className="mt-3 text-base text-[#334155] leading-relaxed">
           Plain-language explanations of brokerage structures, regulatory protections, order execution, and trading cost terminology.
         </p>
       </div>
 
-      <div className="py-6 border-b border-[#E6E2DA] flex flex-col md:flex-row gap-4 md:items-center justify-between">
+      <div className="py-6 border-b border-[#E2DDD3] flex flex-col md:flex-row gap-4 md:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#5B6472] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#5A6577] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter terms (e.g. leverage, segregation, CFD, FSCS)..."
-            className="w-full pl-9 pr-3 py-2 border border-[#D7D2C8] bg-white text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+            className="w-full pl-9 pr-3 py-2 border border-[#D8D2C6] rounded-lg bg-white text-sm text-[#101D30] focus:outline-none focus:border-[#365B78] transition-colors"
           />
         </div>
         <div className="flex flex-wrap gap-4 text-sm">
@@ -572,10 +581,10 @@ export function GlossaryPage() {
               key={cat || 'all'}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`cursor-pointer pb-0.5 ${
+              className={`cursor-pointer pb-0.5 transition-colors ${
                 category === cat
-                  ? 'text-[#0F1B2D] font-semibold border-b-2 border-[#1A4B84]'
-                  : 'text-[#5B6472] hover:text-[#0F1B2D]'
+                  ? 'text-[#101D30] font-semibold border-b-2 border-[#C4A269]'
+                  : 'text-[#5A6577] hover:text-[#101D30]'
               }`}
             >
               {cat || 'All'}
@@ -584,25 +593,25 @@ export function GlossaryPage() {
         </div>
       </div>
 
-      <div className="divide-y divide-[#E6E2DA]">
+      <div className="divide-y divide-[#E2DDD3]">
         {terms.map((t) => (
           <div key={t.id} className="py-6 grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-4">
-              <h2 className="font-serif text-xl text-[#0F1B2D]">{t.term}</h2>
-              <p className="mt-1 text-xs font-mono uppercase text-[#5B6472]">{t.category}</p>
+              <h2 className="font-serif text-xl text-[#101D30]">{t.term}</h2>
+              <p className="mt-1 text-xs font-mono uppercase text-[#365B78]">{t.category}</p>
             </div>
             <div className="lg:col-span-8 space-y-2">
-              <p className="text-sm text-[#2C3545] leading-relaxed">{t.definition}</p>
+              <p className="text-sm text-[#334155] leading-relaxed">{t.definition}</p>
               {t.practical_example && (
-                <p className="text-xs text-[#5B6472] leading-relaxed">
-                  <strong className="text-[#0F1B2D]">Practical context:</strong> {t.practical_example}
+                <p className="text-xs text-[#5A6577] leading-relaxed">
+                  <strong className="text-[#101D30]">Practical context:</strong> {t.practical_example}
                 </p>
               )}
             </div>
           </div>
         ))}
         {terms.length === 0 && (
-          <p className="py-12 text-sm text-[#5B6472]">No glossary terms match your search.</p>
+          <p className="py-12 text-sm text-[#5A6577]">No glossary terms match your search.</p>
         )}
       </div>
     </div>
@@ -630,19 +639,22 @@ export function FaqPage() {
 
   return (
     <div className="max-w-[960px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="pb-8 border-b border-[#E6E2DA]">
-        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
-          Platform & Research Reference
-        </p>
-        <h1 className="font-serif text-4xl text-[#0F1B2D] tracking-tight">
+      <div className="pb-8 border-b border-[#E2DDD3]">
+        <div className="flex items-center gap-2.5 mb-3">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
+            Platform & Research Reference
+          </p>
+        </div>
+        <h1 className="font-serif text-4xl text-[#101D30] tracking-tight">
           Frequently Asked Questions
         </h1>
-        <p className="mt-3 text-base text-[#4A5568]">
+        <p className="mt-3 text-base text-[#334155] leading-relaxed">
           How Your Market Gateway verifies broker entities, separates editorial research from future commercial links, and handles country-specific regulatory restrictions.
         </p>
       </div>
 
-      <div className="divide-y divide-[#E6E2DA] mt-4">
+      <div className="divide-y divide-[#EFECE5] ymg-card px-6 mt-6">
         {faqs.map((faq) => {
           const isOpen = openId === faq.id;
           return (
@@ -654,38 +666,38 @@ export function FaqPage() {
                 aria-expanded={isOpen}
               >
                 <div>
-                  <p className="text-[11px] font-mono uppercase tracking-wider text-[#5B6472] mb-1">
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-[#365B78] mb-1">
                     {faq.category}
                   </p>
-                  <h2 className="font-serif text-lg text-[#0F1B2D]">{faq.question}</h2>
+                  <h2 className="font-serif text-lg text-[#101D30]">{faq.question}</h2>
                 </div>
                 {isOpen ? (
-                  <ChevronUp className="w-5 h-5 text-[#5B6472] shrink-0 mt-1" />
+                  <ChevronUp className="w-5 h-5 text-[#C4A269] shrink-0 mt-1" />
                 ) : (
-                  <ChevronDown className="w-5 h-5 text-[#5B6472] shrink-0 mt-1" />
+                  <ChevronDown className="w-5 h-5 text-[#5A6577] shrink-0 mt-1" />
                 )}
               </button>
               {isOpen && (
-                <p className="mt-3 text-sm text-[#4A5568] leading-relaxed pr-8">{faq.answer}</p>
+                <p className="mt-3 text-sm text-[#334155] leading-relaxed pr-8">{faq.answer}</p>
               )}
             </div>
           );
         })}
       </div>
 
-      <div className="mt-10 bg-white border border-[#E6E2DA] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="mt-10 ymg-card border-t-2 border-t-[#C4A269] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <BookOpen className="w-5 h-5 text-[#1A4B84] shrink-0 mt-0.5" />
+          <BookOpen className="w-5 h-5 text-[#365B78] shrink-0 mt-0.5" />
           <div>
-            <p className="text-sm font-medium text-[#0F1B2D]">Have a factual correction or research inquiry?</p>
-            <p className="text-xs text-[#5B6472] mt-0.5">
+            <p className="text-sm font-medium text-[#101D30]">Have a factual correction or research inquiry?</p>
+            <p className="text-xs text-[#5A6577] mt-0.5">
               Submit regulatory updates, broken register links, or broker inquiries to our research desk.
             </p>
           </div>
         </div>
         <Link
           to="/contact"
-          className="text-sm font-medium text-[#1A4B84] hover:underline shrink-0 inline-flex items-center gap-1"
+          className="text-sm font-medium text-[#365B78] hover:text-[#101D30] hover:underline shrink-0 inline-flex items-center gap-1 transition-colors"
         >
           Contact YMG <ArrowRight className="w-4 h-4" />
         </Link>

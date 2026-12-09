@@ -260,7 +260,7 @@ function FormattedCellValue({
   }
 
   if (kind === 'mono') {
-    return <span className="font-mono tabular-nums font-medium text-[#0F1B2D] break-words">{value}</span>;
+    return <span className="font-mono tabular-nums font-medium text-[#101D30] break-words">{value}</span>;
   }
 
   if (kind === 'list') {
@@ -270,7 +270,7 @@ function FormattedCellValue({
       .filter(Boolean);
     if (parts.length > 1) {
       return (
-        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[#0F1B2D] leading-relaxed">
+        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[#101D30] leading-relaxed">
           {parts.map((part, idx) => (
             <span key={`${part}-${idx}`} className="inline-flex items-baseline gap-1.5 max-w-full break-words">
               {idx > 0 && (
@@ -286,7 +286,7 @@ function FormattedCellValue({
     }
   }
 
-  return <span className="text-[#0F1B2D] leading-relaxed break-words">{value}</span>;
+  return <span className="text-[#101D30] leading-relaxed break-words">{value}</span>;
 }
 
 export function CompareBrokersPage() {
@@ -374,31 +374,34 @@ export function CompareBrokersPage() {
       : COMPARE_SECTIONS.filter((s) => s.id === activeSectionFilter);
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10 space-y-6">
+    <div className="max-w-[1280px] mx-auto px-6 py-12 space-y-6">
       {/* Editorial Header */}
-      <div className="pb-6 border-b border-[#D6DCE5]">
-        <p className="text-xs font-medium text-[#1A4B84] mb-1">Entity-Accurate Comparison Matrix</p>
-        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D] text-balance">
+      <div className="pb-6 border-b border-[#E2DDD3]">
+        <div className="flex items-center gap-2.5 mb-1.5">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-semibold text-[#365B78]">Entity-Accurate Comparison Matrix</p>
+        </div>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#101D30] text-balance">
           Compare Financial Brokers Side by Side
         </h1>
-        <p className="text-sm sm:text-base text-[#374151] mt-2 max-w-3xl leading-relaxed">
+        <p className="text-sm sm:text-base text-[#334155] mt-2.5 max-w-3xl leading-relaxed">
           Every row dynamically resolves each broker’s applicable legal entity, regulatory permissions, leverage cap, and investor compensation scheme for your chosen country of residence. Unverified optional fields are labelled honestly rather than estimated.
         </p>
       </div>
 
       {/* Unified Controls & Section Filter Toolbar */}
-      <div className="bg-white border border-[#CBD2DC] rounded-lg p-4 sm:p-5 space-y-4">
+      <div className="ymg-card border-t-2 border-t-[#C4A269] p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
-              <label htmlFor="cmp-country" className="text-xs font-semibold text-[#0F1B2D] whitespace-nowrap">
+              <label htmlFor="cmp-country" className="text-xs font-semibold text-[#101D30] whitespace-nowrap">
                 Jurisdiction
               </label>
               <select
                 id="cmp-country"
                 value={selectedCountry}
                 onChange={(e) => setSelectedCountry(e.target.value)}
-                className="bg-[#F8FAFC] border border-[#CBD2DC] rounded-md px-3 py-2 text-xs font-medium text-[#0F1B2D] focus:border-[#1A4B84] focus:outline-none"
+                className="bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-xs font-medium text-[#101D30] focus:bg-white focus:border-[#365B78] focus:outline-none"
               >
                 {jurisdictions.map((j) => (
                   <option key={j.iso2} value={j.iso2}>
@@ -412,15 +415,15 @@ export function CompareBrokersPage() {
             <div
               role="group"
               aria-label="Row comparison mode"
-              className="inline-flex items-center p-1 bg-[#F1F5F9] border border-[#CBD2DC] rounded-md"
+              className="inline-flex items-center p-1 bg-[#EFECE5] border border-[#DDD7CB] rounded-lg"
             >
               <button
                 type="button"
                 onClick={() => setOnlyDifferences(false)}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   !onlyDifferences
-                    ? 'bg-white text-[#0F1B2D] shadow-2xs'
-                    : 'text-[#475569] hover:text-[#0F1B2D]'
+                    ? 'bg-white text-[#101D30] shadow-2xs'
+                    : 'text-[#5A6577] hover:text-[#101D30]'
                 }`}
               >
                 All Rows
@@ -428,10 +431,10 @@ export function CompareBrokersPage() {
               <button
                 type="button"
                 onClick={() => setOnlyDifferences(true)}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   onlyDifferences
-                    ? 'bg-white text-[#0F1B2D] shadow-2xs'
-                    : 'text-[#475569] hover:text-[#0F1B2D]'
+                    ? 'bg-white text-[#101D30] shadow-2xs'
+                    : 'text-[#5A6577] hover:text-[#101D30]'
                 }`}
               >
                 Differences Only
@@ -446,7 +449,7 @@ export function CompareBrokersPage() {
               value={addSlug}
               onChange={(e) => setAddSlug(e.target.value)}
               disabled={compareSlugs.length >= 4}
-              className="bg-[#F8FAFC] border border-[#CBD2DC] rounded-md px-3 py-2 text-xs text-[#0F1B2D] disabled:opacity-50 focus:border-[#1A4B84] focus:outline-none"
+              className="bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-xs text-[#101D30] disabled:opacity-50 focus:bg-white focus:border-[#365B78] focus:outline-none"
             >
               <option value="">
                 {compareSlugs.length >= 4 ? 'Maximum 4 brokers selected' : 'Add broker to compare...'}
@@ -461,7 +464,7 @@ export function CompareBrokersPage() {
               type="button"
               onClick={handleAddBroker}
               disabled={!addSlug || compareSlugs.length >= 4}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded-md transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Broker</span>
@@ -470,17 +473,17 @@ export function CompareBrokersPage() {
         </div>
 
         {/* Section Filter Bar + Expand/Collapse Control */}
-        <div className="pt-3 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+        <div className="pt-3 border-t border-[#EFECE5] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Comparison categories">
             <button
               type="button"
               role="tab"
               aria-selected={activeSectionFilter === 'all'}
               onClick={() => setActiveSectionFilter('all')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                 activeSectionFilter === 'all'
-                  ? 'bg-[#0F1B2D] text-white'
-                  : 'bg-[#F8FAFC] text-[#475569] border border-[#CBD2DC] hover:text-[#0F1B2D] hover:bg-[#F1F5F9]'
+                  ? 'bg-[#101D30] text-white'
+                  : 'bg-[#F8F7F3] text-[#475569] border border-[#DDD7CB] hover:text-[#101D30] hover:border-[#C4A269]'
               }`}
             >
               All Categories
@@ -495,10 +498,10 @@ export function CompareBrokersPage() {
                   setActiveSectionFilter(sec.id);
                   setExpandedSections((prev) => ({ ...prev, [sec.id]: true }));
                 }}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   activeSectionFilter === sec.id
-                    ? 'bg-[#0F1B2D] text-white'
-                    : 'bg-[#F8FAFC] text-[#475569] border border-[#CBD2DC] hover:text-[#0F1B2D] hover:bg-[#F1F5F9]'
+                    ? 'bg-[#101D30] text-white'
+                    : 'bg-[#F8F7F3] text-[#475569] border border-[#DDD7CB] hover:text-[#101D30] hover:border-[#C4A269]'
                 }`}
               >
                 {sec.index}. {sec.title.split(',')[0]}
@@ -510,7 +513,7 @@ export function CompareBrokersPage() {
             <button
               type="button"
               onClick={toggleAllSections}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1A4B84] hover:text-[#0F1B2D] whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#365B78] hover:text-[#101D30] whitespace-nowrap cursor-pointer"
             >
               {allExpanded ? (
                 <>
@@ -529,22 +532,22 @@ export function CompareBrokersPage() {
       </div>
 
       {loading ? (
-        <div className="bg-white border border-[#CBD2DC] rounded-lg overflow-hidden">
-          <div className="h-36 bg-[#F8FAFC] border-b border-[#CBD2DC] animate-pulse" />
-          <div className="divide-y divide-[#D6DCE5]">
+        <div className="bg-white border border-[#D8D2C6] rounded-xl overflow-hidden">
+          <div className="h-36 bg-[#F8F7F3] border-b border-[#D8D2C6] animate-pulse" />
+          <div className="divide-y divide-[#E2DDD3]">
             {Array.from({ length: 7 }).map((_, i) => (
-              <div key={i} className="h-12 bg-white odd:bg-[#F8FAFC]/60 animate-pulse" />
+              <div key={i} className="h-12 bg-white odd:bg-[#F8F7F3]/70 animate-pulse" />
             ))}
           </div>
         </div>
       ) : comparedBrokers.length === 0 ? (
-        <div className="bg-white border border-[#CBD2DC] rounded-lg p-10 text-center space-y-3">
-          <h2 className="font-serif text-xl font-semibold text-[#0F1B2D]">No brokers selected for comparison</h2>
-          <p className="text-sm text-[#475569]">Select up to 4 brokers above or browse the directory to add profiles.</p>
+        <div className="ymg-card p-10 text-center space-y-3">
+          <h2 className="font-serif text-xl font-semibold text-[#101D30]">No brokers selected for comparison</h2>
+          <p className="text-sm text-[#5A6577]">Select up to 4 brokers above or browse the directory to add profiles.</p>
           <button
             type="button"
             onClick={() => setCompareSlugs(['ig', 'interactive-brokers', 'pepperstone'])}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded-md transition-colors"
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg transition-colors cursor-pointer"
           >
             Load Sample Comparison (IG, Interactive Brokers, Pepperstone)
           </button>
@@ -552,25 +555,25 @@ export function CompareBrokersPage() {
       ) : (
         <>
           {/* Desktop Structured Bordered Comparison Matrix */}
-          <div className="hidden lg:block bg-white border border-[#CBD2DC] rounded-lg shadow-xs">
+          <div className="hidden lg:block bg-white border border-[#D4CEC2] rounded-xl shadow-[0_2px_8px_rgba(16,29,48,0.05)]">
             <table className="w-full text-left border-separate border-spacing-0 table-fixed">
               <thead>
                 <tr>
                   <th
                     scope="col"
-                    className="sticky top-0 z-20 w-60 p-5 align-top bg-[#F1F5F9] border-r border-b-2 border-[#CBD2DC] rounded-tl-lg shadow-[0_2px_4px_-2px_rgba(15,27,45,0.1)]"
+                    className="sticky top-0 z-20 w-60 p-5 align-top bg-[#F4F1EA] border-r border-b-2 border-[#D4CEC2] rounded-tl-xl shadow-[0_2px_4px_-2px_rgba(16,29,48,0.1)]"
                   >
-                    <p className="text-sm font-semibold text-[#0F1B2D]">
+                    <p className="text-sm font-semibold text-[#101D30]">
                       Comparing {comparedBrokers.length} Broker{comparedBrokers.length === 1 ? '' : 's'}
                     </p>
                     <p className="text-xs text-[#475569] mt-1.5 leading-relaxed">
-                      Jurisdiction: <span className="font-medium text-[#0F1B2D]">{comparison?.jurisdiction?.flag_emoji} {comparison?.jurisdiction?.name || selectedCountry}</span>
+                      Jurisdiction: <span className="font-medium text-[#101D30]">{comparison?.jurisdiction?.flag_emoji} {comparison?.jurisdiction?.name || selectedCountry}</span>
                     </p>
-                    <p className="text-[11px] text-[#64748B] mt-1">
+                    <p className="text-[11px] text-[#5A6577] mt-1">
                       Client category: Retail
                     </p>
                     {onlyDifferences && (
-                      <p className="text-[11px] font-medium text-[#1A4B84] mt-3 pt-2.5 border-t border-[#CBD2DC]">
+                      <p className="text-[11px] font-medium text-[#365B78] mt-3 pt-2.5 border-t border-[#D4CEC2]">
                         Showing differing attributes only
                       </p>
                     )}
@@ -579,8 +582,8 @@ export function CompareBrokersPage() {
                     <th
                       key={b.slug}
                       scope="col"
-                      className={`sticky top-0 z-20 p-5 align-top bg-white border-r border-b-2 border-[#CBD2DC] last:border-r-0 shadow-[0_2px_4px_-2px_rgba(15,27,45,0.1)] ${
-                        colIdx === comparedBrokers.length - 1 ? 'rounded-tr-lg' : ''
+                      className={`sticky top-0 z-20 p-5 align-top bg-white border-r border-b-2 border-[#D4CEC2] last:border-r-0 shadow-[0_2px_4px_-2px_rgba(16,29,48,0.1)] ${
+                        colIdx === comparedBrokers.length - 1 ? 'rounded-tr-xl' : ''
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2 mb-3">
@@ -594,7 +597,7 @@ export function CompareBrokersPage() {
                           <div className="min-w-0">
                             <Link
                               to={`/brokers/${b.slug}`}
-                              className="font-serif text-lg font-semibold text-[#0F1B2D] hover:text-[#1A4B84] block truncate"
+                              className="font-serif text-lg font-semibold text-[#101D30] hover:text-[#365B78] block truncate transition-colors"
                             >
                               {b.name}
                             </Link>
@@ -611,13 +614,13 @@ export function CompareBrokersPage() {
                           type="button"
                           aria-label={`Remove ${b.name} from comparison`}
                           onClick={() => handleRemoveBroker(b.slug)}
-                          className="p-1.5 rounded text-[#64748B] hover:text-[#B42318] hover:bg-[#FEF2F2] transition-colors shrink-0"
+                          className="p-1.5 rounded-lg text-[#5A6577] hover:text-[#B42318] hover:bg-[#FEF2F2] transition-colors shrink-0 cursor-pointer"
                         >
                           <X className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <p className="text-[11px] text-[#64748B] mb-3 truncate">
+                      <p className="text-[11px] text-[#5A6577] mb-3 truncate">
                         {b.entityContext.regulator}
                         {b.entityContext.licenceNumber && !isUnverifiedText(b.entityContext.licenceNumber) && (
                           <>
@@ -632,7 +635,7 @@ export function CompareBrokersPage() {
                           aria-label={`Replace ${b.name}`}
                           value={b.slug}
                           onChange={(e) => handleReplaceBroker(b.slug, e.target.value)}
-                          className="w-full bg-[#F8FAFC] border border-[#CBD2DC] rounded-md px-2.5 py-1.5 text-xs text-[#334155] focus:border-[#1A4B84] focus:outline-none"
+                          className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-2.5 py-1.5 text-xs text-[#334155] focus:bg-white focus:border-[#365B78] focus:outline-none"
                         >
                           <option value={b.slug}>Switch broker...</option>
                           {availableToAdd.map((opt) => (
@@ -643,7 +646,7 @@ export function CompareBrokersPage() {
                         </select>
                         <Link
                           to={`/brokers/${b.slug}`}
-                          className="inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 text-xs font-semibold text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded-md transition-colors whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg transition-colors whitespace-nowrap"
                         >
                           <span>Full Profile</span>
                           <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
@@ -666,15 +669,15 @@ export function CompareBrokersPage() {
                 return (
                   <tbody key={section.id}>
                     {/* High-Contrast Section Chapter Bar */}
-                    <tr className="bg-[#0F1B2D] text-white">
-                      <td colSpan={comparedBrokers.length + 1} className="p-0 border-b border-[#1E293B]">
+                    <tr className="bg-[#101D30] text-white">
+                      <td colSpan={comparedBrokers.length + 1} className="p-0 border-b border-[#1E2E45]">
                         <button
                           type="button"
                           onClick={() => toggleSection(section.id)}
-                          className="w-full flex items-center justify-between px-5 py-3 text-left hover:bg-[#162740] transition-colors"
+                          className="w-full flex items-center justify-between px-5 py-3 text-left hover:bg-[#182B44] transition-colors cursor-pointer"
                         >
                           <span className="flex items-center gap-2.5 text-xs font-semibold tracking-wide">
-                            <span className="font-mono text-[#93C5FD]">{section.index}.</span>
+                            <span className="font-mono text-[#E5CFA3]">{section.index}.</span>
                             <span>{section.title}</span>
                           </span>
                           <span className="flex items-center gap-3 text-[11px] text-[#CBD5E1] font-mono tabular-nums">
@@ -682,9 +685,9 @@ export function CompareBrokersPage() {
                               {visibleRows.length} {visibleRows.length === 1 ? 'metric' : 'metrics'}
                             </span>
                             {isOpen ? (
-                              <ChevronDown className="w-4 h-4 text-white" />
+                              <ChevronDown className="w-4 h-4 text-[#E5CFA3]" />
                             ) : (
-                              <ChevronRight className="w-4 h-4 text-white" />
+                              <ChevronRight className="w-4 h-4 text-[#E5CFA3]" />
                             )}
                           </span>
                         </button>
@@ -692,11 +695,11 @@ export function CompareBrokersPage() {
                     </tr>
 
                     {isOpen && visibleRows.length === 0 ? (
-                      <tr className="bg-[#F8FAFC]">
+                      <tr className="bg-[#F8F7F3]">
                         <td
                           colSpan={comparedBrokers.length + 1}
-                          className={`px-5 py-4 text-xs text-[#64748B] italic text-center ${
-                            isLastSection ? '' : 'border-b border-[#CBD2DC]'
+                          className={`px-5 py-4 text-xs text-[#5A6577] italic text-center ${
+                            isLastSection ? '' : 'border-b border-[#D4CEC2]'
                           }`}
                         >
                           All compared brokers match identically across every metric in this category.
@@ -709,28 +712,28 @@ export function CompareBrokersPage() {
                         const differs = comparedBrokers.length > 1 && new Set(vals).size > 1;
                         const isEven = rowIdx % 2 === 1;
                         const isLastRow = rowIdx === visibleRows.length - 1;
-                        const bottomBorder = isLastRow && isLastSection ? '' : 'border-b border-[#D6DCE5]';
+                        const bottomBorder = isLastRow && isLastSection ? '' : 'border-b border-[#E2DDD3]';
 
                         return (
                           <tr
                             key={row.label}
                             className={`transition-colors duration-150 ${
                               onlyDifferences && differs
-                                ? 'bg-[#F0F7FF]/70 hover:bg-[#E0F0FF]/70'
+                                ? 'bg-[#365B78]/[0.06] hover:bg-[#365B78]/[0.11]'
                                 : isEven
-                                  ? 'bg-[#F8FAFC] hover:bg-[#EEF4FB]'
-                                  : 'bg-white hover:bg-[#EEF4FB]'
+                                  ? 'bg-[#F8F7F3] hover:bg-[#F1EEE7]'
+                                  : 'bg-white hover:bg-[#F5F2EC]'
                             }`}
                           >
                             <th
                               scope="row"
-                              className={`px-5 py-3.5 text-xs font-semibold text-[#1E293B] align-top border-r border-[#CBD2DC] ${bottomBorder} ${
-                                isEven ? 'bg-[#F1F5F9]' : 'bg-[#F8FAFC]'
-                              } ${isLastRow && isLastSection ? 'rounded-bl-lg' : ''}`}
+                              className={`px-5 py-3.5 text-xs font-semibold text-[#101D30] align-top border-r border-[#D4CEC2] ${bottomBorder} ${
+                                isEven ? 'bg-[#F2EFE8]' : 'bg-[#FAF9F5]'
+                              } ${isLastRow && isLastSection ? 'rounded-bl-xl' : ''}`}
                             >
                               <div className="leading-snug break-words">{row.label}</div>
                               {differs && comparedBrokers.length > 1 && (
-                                <div className="text-[11px] font-normal text-[#1A4B84] mt-0.5">
+                                <div className="text-[11px] font-normal text-[#365B78] mt-0.5">
                                   Differs across brokers
                                 </div>
                               )}
@@ -738,9 +741,9 @@ export function CompareBrokersPage() {
                             {comparedBrokers.map((b, idx) => (
                               <td
                                 key={b.slug}
-                                className={`px-5 py-3.5 text-xs align-top border-r border-[#D6DCE5] last:border-r-0 ${bottomBorder} break-words overflow-hidden ${
+                                className={`px-5 py-3.5 text-xs align-top border-r border-[#E2DDD3] last:border-r-0 ${bottomBorder} break-words overflow-hidden ${
                                   isLastRow && isLastSection && idx === comparedBrokers.length - 1
-                                    ? 'rounded-br-lg'
+                                    ? 'rounded-br-xl'
                                     : ''
                                 }`}
                               >
@@ -768,9 +771,9 @@ export function CompareBrokersPage() {
             {comparedBrokers.map((b) => (
               <article
                 key={b.slug}
-                className="bg-white border border-[#CBD2DC] rounded-lg overflow-hidden shadow-xs"
+                className="bg-white border border-[#D4CEC2] rounded-xl overflow-hidden shadow-xs"
               >
-                <div className="flex items-start justify-between gap-3 p-4 bg-[#F8FAFC] border-b border-[#CBD2DC]">
+                <div className="flex items-start justify-between gap-3 p-4 bg-[#F8F7F3] border-b border-[#D4CEC2]">
                   <div className="flex items-center gap-3 min-w-0">
                     <BrokerLogo
                       slug={b.slug}
@@ -779,7 +782,7 @@ export function CompareBrokersPage() {
                       size="md"
                     />
                     <div className="min-w-0">
-                      <h2 className="font-serif text-xl font-semibold text-[#0F1B2D] truncate">
+                      <h2 className="font-serif text-xl font-semibold text-[#101D30] truncate">
                         {b.name}
                       </h2>
                       <p
@@ -794,7 +797,7 @@ export function CompareBrokersPage() {
                   <button
                     type="button"
                     onClick={() => handleRemoveBroker(b.slug)}
-                    className="p-2 text-[#64748B] hover:text-[#B42318]"
+                    className="p-2 text-[#5A6577] hover:text-[#B42318]"
                     aria-label={`Remove ${b.name}`}
                   >
                     <X className="w-4 h-4" />
@@ -809,16 +812,16 @@ export function CompareBrokersPage() {
                   });
                   if (visibleRows.length === 0) return null;
                   return (
-                    <div key={sec.id} className="border-b border-[#CBD2DC] last:border-b-0">
-                      <h3 className="px-4 py-2.5 text-xs font-semibold text-white bg-[#0F1B2D] flex items-center gap-2">
-                        <span className="font-mono text-[#93C5FD]">{sec.index}.</span>
+                    <div key={sec.id} className="border-b border-[#D4CEC2] last:border-b-0">
+                      <h3 className="px-4 py-2.5 text-xs font-semibold text-white bg-[#101D30] flex items-center gap-2">
+                        <span className="font-mono text-[#E5CFA3]">{sec.index}.</span>
                         <span>{sec.title}</span>
                       </h3>
-                      <dl className="divide-y divide-[#D6DCE5] text-xs">
+                      <dl className="divide-y divide-[#E2DDD3] text-xs">
                         {visibleRows.map((r, idx) => (
                           <div
                             key={r.label}
-                            className={`px-4 py-3 ${idx % 2 === 1 ? 'bg-[#F8FAFC]' : 'bg-white'}`}
+                            className={`px-4 py-3 ${idx % 2 === 1 ? 'bg-[#F8F7F3]' : 'bg-white'}`}
                           >
                             <dt className="font-semibold text-[#475569] mb-1">{r.label}</dt>
                             <dd>
@@ -837,10 +840,10 @@ export function CompareBrokersPage() {
                   );
                 })}
 
-                <div className="p-4 bg-[#F8FAFC] border-t border-[#CBD2DC]">
+                <div className="p-4 bg-[#F8F7F3] border-t border-[#D4CEC2]">
                   <Link
                     to={`/brokers/${b.slug}`}
-                    className="inline-flex items-center justify-center gap-1.5 w-full px-4 py-2.5 text-xs font-semibold text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded-md transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 w-full px-4 py-2.5 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg transition-colors"
                   >
                     <span>View Full Broker Profile</span>
                     <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />

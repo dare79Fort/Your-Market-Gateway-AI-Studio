@@ -6,9 +6,16 @@ interface EditorialImageProps {
   alt: string;
   className?: string;
   caption?: string;
+  priority?: boolean;
 }
 
-export function EditorialImage({ src, alt, className = '', caption }: EditorialImageProps) {
+export function EditorialImage({
+  src,
+  alt,
+  className = '',
+  caption,
+  priority = false,
+}: EditorialImageProps) {
   const [failed, setFailed] = useState(false);
 
   return (
@@ -18,7 +25,9 @@ export function EditorialImage({ src, alt, className = '', caption }: EditorialI
           src={src}
           alt={alt}
           referrerPolicy="no-referrer"
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={priority ? 'high' : 'auto'}
+          decoding="async"
           onError={() => setFailed(true)}
           className={`w-full object-cover ${className}`}
         />
@@ -26,14 +35,14 @@ export function EditorialImage({ src, alt, className = '', caption }: EditorialI
         <div
           role="img"
           aria-label={alt}
-          className={`w-full bg-[#ECEAE4] border border-[#E2DED6] flex flex-col items-center justify-center p-8 text-center text-[#5B6472] ${className}`}
+          className={`w-full bg-[#EFECE5] border border-[#E2DDD3] flex flex-col items-center justify-center p-8 text-center text-[#5A6577] ${className}`}
         >
-          <Landmark className="w-8 h-8 text-[#1A4B84] mb-3" strokeWidth={1.5} />
-          <p className="text-sm font-serif text-[#0F1B2D] max-w-xs">{alt}</p>
+          <Landmark className="w-8 h-8 text-[#365B78] mb-3" strokeWidth={1.5} />
+          <p className="text-sm font-serif text-[#101D30] max-w-xs">{alt}</p>
         </div>
       )}
       {caption && (
-        <figcaption className="text-xs font-serif italic text-[#5B6472] mt-2">
+        <figcaption className="text-xs font-serif italic text-[#5A6577] mt-2">
           {caption}
         </figcaption>
       )}

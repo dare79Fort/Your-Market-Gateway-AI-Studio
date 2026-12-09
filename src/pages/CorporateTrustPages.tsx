@@ -13,15 +13,18 @@ export function AboutPage() {
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-12 border-b border-[#E6E2DA] items-end">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 pb-12 border-b border-[#E2DDD3] items-end">
         <div className="lg:col-span-7">
-          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
-            Institutional Overview
-          </p>
-          <h1 className="font-serif text-4xl sm:text-5xl text-[#0F1B2D] tracking-tight leading-[1.08]">
+          <div className="flex items-center gap-2.5 mb-3">
+            <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+            <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
+              Institutional Overview
+            </p>
+          </div>
+          <h1 className="font-serif text-4xl sm:text-5xl text-[#101D30] tracking-tight leading-[1.08]">
             About Your Market Gateway
           </h1>
-          <p className="mt-4 text-base text-[#4A5568] leading-relaxed">
+          <p className="mt-4 text-base text-[#334155] leading-relaxed">
             Your Market Gateway (YMG) is an independent global financial markets information, broker comparison, discovery, and trader education platform operated by Topquest Limited, United Kingdom.
           </p>
         </div>
@@ -29,62 +32,62 @@ export function AboutPage() {
           <EditorialImage
             src={YMG_IMAGES.regulatoryInstitution}
             alt="Classical financial regulatory architecture"
-            className="w-full h-52 object-cover border border-[#E6E2DA]"
+            className="w-full h-52 object-cover rounded-xl border border-[#E2DDD3] shadow-[0_12px_28px_-14px_rgba(16,29,48,0.18)]"
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 py-12 border-b border-[#E6E2DA]">
-        <div className="lg:col-span-7 space-y-5 text-sm text-[#2C3545] leading-relaxed">
-          <h2 className="font-serif text-2xl text-[#0F1B2D]">Why Entity-Level Transparency Matters</h2>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 py-12 border-b border-[#E2DDD3]">
+        <div className="lg:col-span-7 space-y-5 text-sm text-[#334155] leading-relaxed">
+          <h2 className="font-serif text-2xl text-[#101D30]">Why Entity-Level Transparency Matters</h2>
           <p>
             Most mainstream broker comparison websites evaluate brands at a global marketing level—implying that a licence held in London, Sydney, or Singapore automatically protects a customer opening an account from another country. In practice, international broker groups operate multiple distinct legal subsidiaries with materially different capital rules, leverage limits, product prohibitions, and investor compensation schemes.
           </p>
           <p>
             Your Market Gateway structures every broker record from the ground up: Brand → Corporate Group → Legal Entity → Regulatory Authority → Licence & Permissions → Financial Product → Customer Category → Jurisdiction. Where authoritative evidence is unavailable or a legal entity is restricted in a given country, YMG states that limitation plainly rather than guessing.
           </p>
-          <h2 className="font-serif text-2xl text-[#0F1B2D] pt-4">What YMG Is — and Is Not</h2>
+          <h2 className="font-serif text-2xl text-[#101D30] pt-4">What YMG Is — and Is Not</h2>
           <p>
             YMG is an independent information and research publisher. Neither Your Market Gateway nor Topquest Limited is a financial broker, investment manager, financial adviser, custodian, or trading execution venue. We never accept client deposits, execute orders, or provide personalised investment advice.
           </p>
         </div>
 
         <aside className="lg:col-span-5">
-          <div className="bg-white border border-[#E6E2DA] p-6 space-y-4">
-            <p className="text-xs font-mono uppercase tracking-wider text-[#5B6472]">
+          <div className="ymg-card border-t-2 border-t-[#C4A269] p-6 space-y-4">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#365B78]">
               Corporate Operator Details
             </p>
-            <dl className="divide-y divide-[#EEEAE2] text-sm">
+            <dl className="divide-y divide-[#EFECE5] text-sm">
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5B6472]">Platform Name</dt>
-                <dd className="text-[#0F1B2D] font-medium text-right">Your Market Gateway (YMG)</dd>
+                <dt className="text-[#5A6577]">Platform Name</dt>
+                <dd className="text-[#101D30] font-medium text-right">Your Market Gateway (YMG)</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5B6472]">Intended Domain</dt>
-                <dd className="text-[#0F1B2D] font-mono text-xs text-right">yourmarketgateway.com</dd>
+                <dt className="text-[#5A6577]">Intended Domain</dt>
+                <dd className="text-[#101D30] font-mono text-xs text-right">yourmarketgateway.com</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5B6472]">Legal Operator</dt>
-                <dd className="text-[#0F1B2D] font-medium text-right">Topquest Limited</dd>
+                <dt className="text-[#5A6577]">Legal Operator</dt>
+                <dd className="text-[#101D30] font-medium text-right">Topquest Limited</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5B6472]">Incorporation</dt>
-                <dd className="text-[#0F1B2D] text-right">United Kingdom</dd>
+                <dt className="text-[#5A6577]">Incorporation</dt>
+                <dd className="text-[#101D30] text-right">United Kingdom</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5B6472]">Company Registration</dt>
+                <dt className="text-[#5A6577]">Company Registration</dt>
                 <dd className="text-[#9A5B13] text-xs text-right">Pending verified entry prior to public launch</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5B6472]">Registered Office</dt>
+                <dt className="text-[#5A6577]">Registered Office</dt>
                 <dd className="text-[#9A5B13] text-xs text-right">Pending verified entry prior to public launch</dd>
               </div>
             </dl>
             <div className="pt-2 flex flex-col gap-2 text-sm">
-              <Link to="/methodology" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1">
+              <Link to="/methodology" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors">
                 Read Research & Admission Methodology <ArrowRight className="w-4 h-4" />
               </Link>
-              <Link to="/legal/affiliate-disclosure" className="text-[#1A4B84] font-medium hover:underline inline-flex items-center gap-1">
+              <Link to="/legal/affiliate-disclosure" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors">
                 Commercial & Affiliate Independence Policy <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
@@ -126,30 +129,33 @@ export function MethodologyPage() {
 
   return (
     <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="pb-10 border-b border-[#E6E2DA] max-w-3xl">
-        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
-          Evidence & Editorial Governance
-        </p>
-        <h1 className="font-serif text-4xl sm:text-5xl text-[#0F1B2D] tracking-tight leading-[1.08]">
+      <div className="pb-10 border-b border-[#E2DDD3] max-w-3xl">
+        <div className="flex items-center gap-2.5 mb-3">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
+            Evidence & Editorial Governance
+          </p>
+        </div>
+        <h1 className="font-serif text-4xl sm:text-5xl text-[#101D30] tracking-tight leading-[1.08]">
           Research Methodology & Admission Standards
         </h1>
-        <p className="mt-4 text-base text-[#4A5568] leading-relaxed">
+        <p className="mt-4 text-base text-[#334155] leading-relaxed">
           Every factual claim published on Your Market Gateway must be traceable to primary regulatory registers, official broker legal disclosures, or verified product documentation—with explicit provenance dates and limitations.
         </p>
       </div>
 
-      <section className="py-12 border-b border-[#E6E2DA]">
+      <section className="py-12 border-b border-[#E2DDD3]">
         <div className="flex items-center gap-2 mb-6">
-          <ShieldCheck className="w-5 h-5 text-[#1A4B84]" />
-          <h2 className="font-serif text-2xl text-[#0F1B2D]">Four-Tier Broker Admission Framework</h2>
+          <ShieldCheck className="w-5 h-5 text-[#365B78]" />
+          <h2 className="font-serif text-2xl text-[#101D30]">Four-Tier Broker Admission Framework</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {tiers.map((t, i) => (
-            <div key={t.name} className="bg-white border border-[#E6E2DA] p-6">
-              <p className="font-mono text-xs text-[#5B6472]">TIER 0{i + 1}</p>
-              <h3 className="mt-1 font-serif text-xl text-[#0F1B2D]">{t.name}</h3>
-              <p className="mt-1 text-xs font-mono text-[#1A4B84]">{t.visibility}</p>
-              <p className="mt-3 text-sm text-[#4A5568] leading-relaxed">{t.criteria}</p>
+            <div key={t.name} className="ymg-card border-t-2 border-t-[#C4A269]/75 p-6">
+              <p className="font-mono text-xs text-[#5A6577]">TIER 0{i + 1}</p>
+              <h3 className="mt-1 font-serif text-xl text-[#101D30]">{t.name}</h3>
+              <p className="mt-1 text-xs font-mono text-[#365B78]">{t.visibility}</p>
+              <p className="mt-3 text-sm text-[#334155] leading-relaxed">{t.criteria}</p>
             </div>
           ))}
         </div>
@@ -157,8 +163,8 @@ export function MethodologyPage() {
 
       <section className="py-12 grid grid-cols-1 md:grid-cols-2 gap-10">
         <div>
-          <h2 className="font-serif text-2xl text-[#0F1B2D] mb-4">Evidence Hierarchy</h2>
-          <ol className="space-y-3 text-sm text-[#2C3545] list-decimal pl-5 marker:font-mono marker:text-xs marker:text-[#1A4B84]">
+          <h2 className="font-serif text-2xl text-[#101D30] mb-4">Evidence Hierarchy</h2>
+          <ol className="space-y-3 text-sm text-[#334155] list-decimal pl-5 marker:font-mono marker:text-xs marker:text-[#365B78]">
             <li>Official financial regulatory registers (e.g., FCA FS Register, ASIC Professional Registers, MAS Financial Institutions Directory, SEC/FINRA BrokerCheck, NFA BASIC, CySEC, BaFin, FINMA, FSCA, SEBI, JFSA, CMA).</li>
             <li>Statutory investor compensation scheme rules and regulatory intervention notices (leverage caps, retail CFD or crypto derivative restrictions).</li>
             <li>Official broker legal disclosures, client agreements, order execution policies, and fee schedules published on the broker’s verified legal domain.</li>
@@ -167,11 +173,11 @@ export function MethodologyPage() {
         </div>
 
         <div>
-          <h2 className="font-serif text-2xl text-[#0F1B2D] mb-4">Commercial Neutrality & No Fabricated Ratings</h2>
-          <p className="text-sm text-[#2C3545] leading-relaxed mb-4">
+          <h2 className="font-serif text-2xl text-[#101D30] mb-4">Commercial Neutrality & No Fabricated Ratings</h2>
+          <p className="text-sm text-[#334155] leading-relaxed mb-4">
             YMG does not invent arbitrary 5-star scores, paid "editor’s choice" badges, or hidden ranking boosts. Comparison results are driven strictly by verified jurisdiction availability, entity regulation, product match, and objective account specifications.
           </p>
-          <p className="text-sm text-[#2C3545] leading-relaxed">
+          <p className="text-sm text-[#334155] leading-relaxed">
             Future commercial affiliate arrangements are architecturally isolated behind a 9-gate server-side compliance engine and remain disabled by default until legal agreements, jurisdiction permissions, and regulatory disclosures are formally approved.
           </p>
         </div>
@@ -359,16 +365,19 @@ export function LegalDocumentPage({ docType }: { docType: LegalDocSlug }) {
 
   return (
     <div className="max-w-[920px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="pb-8 border-b border-[#E6E2DA]">
-        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
-          {doc.eyebrow}
-        </p>
-        <h1 className="font-serif text-4xl text-[#0F1B2D] tracking-tight">{doc.title}</h1>
-        <p className="mt-3 text-base text-[#4A5568] leading-relaxed">{doc.summary}</p>
+      <div className="pb-8 border-b border-[#E2DDD3]">
+        <div className="flex items-center gap-2.5 mb-3">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
+            {doc.eyebrow}
+          </p>
+        </div>
+        <h1 className="font-serif text-4xl text-[#101D30] tracking-tight">{doc.title}</h1>
+        <p className="mt-3 text-base text-[#334155] leading-relaxed">{doc.summary}</p>
       </div>
 
       {doc.requiresLegalReview && (
-        <div className="mt-6 bg-[#FFF8EB] border border-[#E7D4B0] p-4 flex items-start gap-3 text-xs text-[#7A470E]">
+        <div className="mt-6 bg-[#FDF8EE] border border-[#E7D4B0] rounded-xl p-4 flex items-start gap-3 text-xs text-[#7A470E]">
           <Scale className="w-4 h-4 shrink-0 mt-0.5" />
           <p>
             <strong className="font-semibold">Pre-Launch Legal Draft Notice:</strong> This document is a structured institutional draft prepared for Your Market Gateway (Topquest Limited, UK). Qualified legal and financial-promotions compliance review is required prior to live production launch or commercial referral activation.
@@ -379,9 +388,9 @@ export function LegalDocumentPage({ docType }: { docType: LegalDocSlug }) {
       <div className="mt-8 space-y-8">
         {doc.sections.map((section) => (
           <section key={section.heading} className="space-y-3">
-            <h2 className="font-serif text-2xl text-[#0F1B2D]">{section.heading}</h2>
+            <h2 className="font-serif text-2xl text-[#101D30]">{section.heading}</h2>
             {section.paragraphs.map((p, idx) => (
-              <p key={idx} className="text-sm text-[#2C3545] leading-relaxed">
+              <p key={idx} className="text-sm text-[#334155] leading-relaxed">
                 {p}
               </p>
             ))}
@@ -389,13 +398,13 @@ export function LegalDocumentPage({ docType }: { docType: LegalDocSlug }) {
         ))}
       </div>
 
-      <div className="mt-12 pt-6 border-t border-[#E6E2DA] flex flex-wrap gap-6 text-xs font-mono text-[#5B6472]">
-        <Link to="/legal/risk-disclosure" className="hover:text-[#1A4B84]">Risk Disclosure</Link>
-        <Link to="/legal/affiliate-disclosure" className="hover:text-[#1A4B84]">Affiliate Disclosure</Link>
-        <Link to="/legal/privacy" className="hover:text-[#1A4B84]">Privacy Policy</Link>
-        <Link to="/legal/cookies" className="hover:text-[#1A4B84]">Cookie Policy</Link>
-        <Link to="/legal/terms" className="hover:text-[#1A4B84]">Terms of Use</Link>
-        <Link to="/legal/corporate" className="hover:text-[#1A4B84]">Legal Information</Link>
+      <div className="mt-12 pt-6 border-t border-[#E2DDD3] flex flex-wrap gap-6 text-xs font-mono text-[#5A6577]">
+        <Link to="/legal/risk-disclosure" className="hover:text-[#365B78] transition-colors">Risk Disclosure</Link>
+        <Link to="/legal/affiliate-disclosure" className="hover:text-[#365B78] transition-colors">Affiliate Disclosure</Link>
+        <Link to="/legal/privacy" className="hover:text-[#365B78] transition-colors">Privacy Policy</Link>
+        <Link to="/legal/cookies" className="hover:text-[#365B78] transition-colors">Cookie Policy</Link>
+        <Link to="/legal/terms" className="hover:text-[#365B78] transition-colors">Terms of Use</Link>
+        <Link to="/legal/corporate" className="hover:text-[#365B78] transition-colors">Legal Information</Link>
       </div>
     </div>
   );
@@ -443,12 +452,15 @@ export function ContactPage() {
 
   return (
     <div className="max-w-[1060px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      <div className="pb-8 border-b border-[#E6E2DA] max-w-2xl">
-        <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#5B6472] mb-3">
-          Research Desk & Corporate Enquiries
-        </p>
-        <h1 className="font-serif text-4xl text-[#0F1B2D] tracking-tight">Contact Us</h1>
-        <p className="mt-3 text-base text-[#4A5568]">
+      <div className="pb-8 border-b border-[#E2DDD3] max-w-2xl">
+        <div className="flex items-center gap-2.5 mb-3">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-mono uppercase tracking-[0.14em] text-[#365B78]">
+            Research Desk & Corporate Enquiries
+          </p>
+        </div>
+        <h1 className="font-serif text-4xl text-[#101D30] tracking-tight">Contact Us</h1>
+        <p className="mt-3 text-base text-[#334155] leading-relaxed">
           Report a regulatory licence change, submit a broker factual correction with supporting official register links, or contact Topquest Limited regarding institutional enquiries.
         </p>
       </div>
@@ -456,34 +468,34 @@ export function ContactPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 py-10">
         <div className="lg:col-span-7">
           {submittedId ? (
-            <div className="bg-white border border-[#146C43] p-6 space-y-3">
+            <div className="ymg-card border-[#146C43] p-6 space-y-3">
               <div className="flex items-center gap-2 text-[#146C43]">
                 <CheckCircle2 className="w-5 h-5" />
-                <h2 className="font-serif text-xl text-[#0F1B2D]">Enquiry Recorded</h2>
+                <h2 className="font-serif text-xl text-[#101D30]">Enquiry Recorded</h2>
               </div>
-              <p className="text-sm text-[#4A5568]">
+              <p className="text-sm text-[#334155]">
                 Thank you. Your submission has been logged in our editorial inbox (reference{' '}
-                <span className="font-mono text-[#0F1B2D]">#{submittedId}</span>). Please note that YMG cannot provide personalised financial advice or mediate disputes between traders and brokers.
+                <span className="font-mono text-[#101D30]">#{submittedId}</span>). Please note that YMG cannot provide personalised financial advice or mediate disputes between traders and brokers.
               </p>
               <button
                 type="button"
                 onClick={() => setSubmittedId(null)}
-                className="text-sm font-medium text-[#1A4B84] hover:underline cursor-pointer"
+                className="text-sm font-medium text-[#365B78] hover:text-[#101D30] hover:underline cursor-pointer transition-colors"
               >
                 Submit another message
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="bg-white border border-[#E6E2DA] p-6 sm:p-8 space-y-5">
+            <form onSubmit={handleSubmit} className="ymg-card border-t-2 border-t-[#C4A269] p-6 sm:p-8 space-y-5">
               {error && (
-                <div className="bg-[#FEF2F2] border border-[#F5C2C7] text-[#B42318] px-4 py-3 text-sm">
+                <div className="bg-[#FEF2F2] border border-[#F5C2C7] rounded-lg text-[#B42318] px-4 py-3 text-sm">
                   {error}
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="contact-name" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                  <label htmlFor="contact-name" className="block text-xs font-mono uppercase text-[#5A6577] mb-1.5">
                     Full Name *
                   </label>
                   <input
@@ -493,11 +505,11 @@ export function ContactPage() {
                     minLength={2}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                    className="w-full border border-[#D8D2C6] bg-[#FCFBF9] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:outline-none focus:border-[#365B78] transition-colors"
                   />
                 </div>
                 <div>
-                  <label htmlFor="contact-email" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                  <label htmlFor="contact-email" className="block text-xs font-mono uppercase text-[#5A6577] mb-1.5">
                     Email Address *
                   </label>
                   <input
@@ -506,14 +518,14 @@ export function ContactPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                    className="w-full border border-[#D8D2C6] bg-[#FCFBF9] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:outline-none focus:border-[#365B78] transition-colors"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="contact-subject" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                  <label htmlFor="contact-subject" className="block text-xs font-mono uppercase text-[#5A6577] mb-1.5">
                     Subject *
                   </label>
                   <input
@@ -524,18 +536,18 @@ export function ContactPage() {
                     placeholder="e.g. Regulatory register correction"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                    className="w-full border border-[#D8D2C6] bg-[#FCFBF9] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:outline-none focus:border-[#365B78] transition-colors"
                   />
                 </div>
                 <div>
-                  <label htmlFor="contact-country" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                  <label htmlFor="contact-country" className="block text-xs font-mono uppercase text-[#5A6577] mb-1.5">
                     Relevant Jurisdiction
                   </label>
                   <select
                     id="contact-country"
                     value={countryCode}
                     onChange={(e) => setCountryCode(e.target.value)}
-                    className="w-full border border-[#D7D2C8] bg-white px-3 py-2 text-sm text-[#0F1B2D]"
+                    className="w-full border border-[#D8D2C6] bg-[#FCFBF9] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
                   >
                     <option value="">General / International</option>
                     {jurisdictions.map((j) => (
@@ -548,7 +560,7 @@ export function ContactPage() {
               </div>
 
               <div>
-                <label htmlFor="contact-message" className="block text-xs font-mono uppercase text-[#5B6472] mb-1.5">
+                <label htmlFor="contact-message" className="block text-xs font-mono uppercase text-[#5A6577] mb-1.5">
                   Message (include official register URLs for factual updates) *
                 </label>
                 <textarea
@@ -558,14 +570,14 @@ export function ContactPage() {
                   rows={5}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  className="w-full border border-[#D7D2C8] px-3 py-2 text-sm text-[#0F1B2D] focus:outline-none focus:border-[#1A4B84]"
+                  className="w-full border border-[#D8D2C6] bg-[#FCFBF9] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:outline-none focus:border-[#365B78] transition-colors"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="bg-[#0F1B2D] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#1A4B84] transition-colors disabled:opacity-60 cursor-pointer"
+                className="bg-[#101D30] text-white px-6 py-2.5 text-sm font-medium hover:bg-[#365B78] rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {submitting ? 'Submitting...' : 'Submit Enquiry'}
               </button>
@@ -574,16 +586,16 @@ export function ContactPage() {
         </div>
 
         <aside className="lg:col-span-5 space-y-6">
-          <div className="border-t border-[#0F1B2D] pt-5">
-            <p className="text-xs font-mono uppercase tracking-wider text-[#5B6472] mb-2">
+          <div className="border-t-2 border-[#C4A269] pt-5">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#365B78] mb-2">
               Important Notice
             </p>
-            <p className="text-sm text-[#4A5568] leading-relaxed">
+            <p className="text-sm text-[#334155] leading-relaxed">
               Your Market Gateway is an independent research publisher operated by Topquest Limited (United Kingdom). We do not hold client funds, cannot access broker trading accounts, and cannot resolve withdrawal or account disputes on behalf of customers.
             </p>
-            <p className="mt-3 text-sm text-[#4A5568] leading-relaxed">
+            <p className="mt-3 text-sm text-[#334155] leading-relaxed">
               If you have a dispute with a regulated broker, contact the broker’s formal complaints department first, followed by the relevant financial ombudsman or regulatory authority listed in our{' '}
-              <Link to="/regulators" className="text-[#1A4B84] underline">
+              <Link to="/regulators" className="text-[#365B78] hover:text-[#101D30] underline transition-colors">
                 Regulatory Authorities Directory
               </Link>
               .

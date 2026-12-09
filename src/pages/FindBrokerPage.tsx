@@ -64,24 +64,27 @@ export function FindBrokerPage() {
   }, [country, product, platform, currency, islamic, demo, automated]);
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10">
-      <div className="pb-8 border-b border-[#E2DED6]">
-        <p className="text-xs font-medium text-[#1A4B84] mb-1">Guided Informational Discovery</p>
-        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#0F1B2D]">
+    <div className="max-w-[1280px] mx-auto px-6 py-12">
+      <div className="pb-8 border-b border-[#E2DDD3]">
+        <div className="flex items-center gap-2.5 mb-1.5">
+          <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+          <p className="text-xs font-semibold text-[#365B78]">Guided Informational Discovery</p>
+        </div>
+        <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-[#101D30]">
           Find a Broker by Jurisdiction &amp; Product
         </h1>
-        <p className="text-sm sm:text-base text-[#374151] mt-2 max-w-3xl">
+        <p className="text-sm sm:text-base text-[#334155] mt-2.5 max-w-3xl leading-relaxed">
           Specify your country of residence and market preferences to view brokers with verified legal entities and product permissions. Discovery results are purely factual and informational — never personalised investment advice.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mt-8 items-start">
         {/* Preferences Panel */}
-        <aside className="lg:col-span-4 bg-white border border-[#E2DED6] rounded-md p-6 space-y-5">
-          <h2 className="font-serif text-lg font-semibold text-[#0F1B2D]">Your Circumstances</h2>
+        <aside className="lg:col-span-4 ymg-card border-t-2 border-t-[#C4A269] p-6 space-y-5">
+          <h2 className="font-serif text-lg font-semibold text-[#101D30]">Your Circumstances</h2>
 
           <div>
-            <label htmlFor="disc-country" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+            <label htmlFor="disc-country" className="block text-xs font-semibold text-[#101D30] mb-1.5">
               1. Country of Residence (Manual Override)
             </label>
             <select
@@ -91,7 +94,7 @@ export function FindBrokerPage() {
                 setCountry(e.target.value);
                 setSelectedCountry(e.target.value);
               }}
-              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+              className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
             >
               {jurisdictions.map((j) => (
                 <option key={j.iso2} value={j.iso2}>
@@ -102,14 +105,14 @@ export function FindBrokerPage() {
           </div>
 
           <div>
-            <label htmlFor="disc-product" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+            <label htmlFor="disc-product" className="block text-xs font-semibold text-[#101D30] mb-1.5">
               2. Financial Product of Interest
             </label>
             <select
               id="disc-product"
               value={product}
               onChange={(e) => setProduct(e.target.value)}
-              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+              className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
             >
               <option value="">Any Verified Product</option>
               <option value="forex">Forex (Spot &amp; Margin FX)</option>
@@ -126,14 +129,14 @@ export function FindBrokerPage() {
           </div>
 
           <div>
-            <label htmlFor="disc-experience" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+            <label htmlFor="disc-experience" className="block text-xs font-semibold text-[#101D30] mb-1.5">
               3. Trading Experience Context
             </label>
             <select
               id="disc-experience"
               value={experience}
               onChange={(e) => setExperience(e.target.value)}
-              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+              className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
             >
               <option value="beginner">New / Learning Markets (prioritise demo &amp; education)</option>
               <option value="intermediate">Active Retail Trader</option>
@@ -142,14 +145,14 @@ export function FindBrokerPage() {
           </div>
 
           <div>
-            <label htmlFor="disc-platform" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+            <label htmlFor="disc-platform" className="block text-xs font-semibold text-[#101D30] mb-1.5">
               4. Preferred Trading Platform
             </label>
             <select
               id="disc-platform"
               value={platform}
               onChange={(e) => setPlatform(e.target.value)}
-              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+              className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
             >
               <option value="">No Preference</option>
               <option value="metatrader 4">MetaTrader 4 (MT4)</option>
@@ -162,14 +165,14 @@ export function FindBrokerPage() {
           </div>
 
           <div>
-            <label htmlFor="disc-currency" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+            <label htmlFor="disc-currency" className="block text-xs font-semibold text-[#101D30] mb-1.5">
               5. Account Base Currency
             </label>
             <select
               id="disc-currency"
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              className="w-full bg-[#F9F8F6] border border-[#D8D3C8] rounded px-3 py-2 text-sm text-[#0F1B2D]"
+              className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
             >
               <option value="">Any Supported Currency</option>
               <option value="GBP">GBP — British Pound</option>
@@ -186,18 +189,18 @@ export function FindBrokerPage() {
             </select>
           </div>
 
-          <fieldset className="space-y-2.5 pt-2 border-t border-[#F1EFEA]">
-            <legend className="text-xs font-semibold text-[#0F1B2D] mb-1">6. Account Features</legend>
-            <label className="flex items-center gap-2 text-xs text-[#374151] cursor-pointer">
-              <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} />
+          <fieldset className="space-y-2.5 pt-3 border-t border-[#EFECE5]">
+            <legend className="text-xs font-semibold text-[#101D30] mb-1">6. Account Features</legend>
+            <label className="flex items-center gap-2 text-xs text-[#334155] cursor-pointer">
+              <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} className="accent-[#365B78]" />
               <span>Demo / Paper Trading Account</span>
             </label>
-            <label className="flex items-center gap-2 text-xs text-[#374151] cursor-pointer">
-              <input type="checkbox" checked={islamic} onChange={(e) => setIslamic(e.target.checked)} />
+            <label className="flex items-center gap-2 text-xs text-[#334155] cursor-pointer">
+              <input type="checkbox" checked={islamic} onChange={(e) => setIslamic(e.target.checked)} className="accent-[#365B78]" />
               <span>Islamic (Swap-Free) Account Option</span>
             </label>
-            <label className="flex items-center gap-2 text-xs text-[#374151] cursor-pointer">
-              <input type="checkbox" checked={automated} onChange={(e) => setAutomated(e.target.checked)} />
+            <label className="flex items-center gap-2 text-xs text-[#334155] cursor-pointer">
+              <input type="checkbox" checked={automated} onChange={(e) => setAutomated(e.target.checked)} className="accent-[#365B78]" />
               <span>Automated / API Trading Support</span>
             </label>
           </fieldset>
@@ -207,14 +210,14 @@ export function FindBrokerPage() {
         <div className="lg:col-span-8 space-y-5">
           {/* Jurisdiction & Product Regulatory Notice */}
           {jurisdictionInfo && (
-            <div className="bg-white border border-[#E2DED6] rounded-md p-5 text-xs text-[#374151] space-y-2">
+            <div className="ymg-card p-5 text-xs text-[#334155] space-y-2">
               <div className="flex items-center justify-between gap-4 flex-wrap">
-                <p className="font-semibold text-sm text-[#0F1B2D]">
+                <p className="font-semibold text-sm text-[#101D30]">
                   {jurisdictionInfo.flag_emoji} {jurisdictionInfo.name} Regulatory Context
                 </p>
                 <Link
                   to={`/countries/${jurisdictionInfo.slug}`}
-                  className="text-[#1A4B84] font-medium hover:underline"
+                  className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline transition-colors"
                 >
                   Full {jurisdictionInfo.name} Guide →
                 </Link>
@@ -233,7 +236,7 @@ export function FindBrokerPage() {
                 </p>
               )}
               {experience === 'beginner' && (
-                <p className="flex items-start gap-2 text-[#1A4B84] pt-1">
+                <p className="flex items-start gap-2 text-[#365B78] pt-1">
                   <Info className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>New to financial markets? Consider testing demo accounts and reading our <Link to="/education/why-your-brokers-legal-entity-matters" className="underline">Legal Entity &amp; Risk Guide</Link> before funding any brokerage account.</span>
                 </p>
@@ -244,15 +247,15 @@ export function FindBrokerPage() {
           {loading ? (
             <div className="space-y-4">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="h-40 bg-white border border-[#E2DED6] rounded-md animate-pulse" />
+                <div key={i} className="h-40 bg-white border border-[#E2DDD3] rounded-xl animate-pulse" />
               ))}
             </div>
           ) : results.length === 0 ? (
-            <div className="bg-white border border-[#E2DED6] rounded-md p-8 space-y-3">
-              <h3 className="font-serif text-xl font-semibold text-[#0F1B2D]">
+            <div className="ymg-card p-8 space-y-3">
+              <h3 className="font-serif text-xl font-semibold text-[#101D30]">
                 No verified brokers match this exact jurisdiction and product combination
               </h3>
-              <p className="text-sm text-[#374151] leading-relaxed">
+              <p className="text-sm text-[#334155] leading-relaxed">
                 This may be because the selected financial product is restricted in {jurisdictionInfo?.name || country}, because your selected jurisdiction is currently in research-only status, or because no verified entity matches every platform/currency constraint.
               </p>
               <div className="flex flex-wrap gap-3 pt-2">
@@ -265,13 +268,13 @@ export function FindBrokerPage() {
                     setDemo(false);
                     setAutomated(false);
                   }}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#0F1B2D] rounded-md"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg transition-colors cursor-pointer"
                 >
                   Clear Feature Filters
                 </button>
                 <Link
                   to="/brokers"
-                  className="px-4 py-2 text-xs font-medium border border-[#D8D3C8] text-[#0F1B2D] rounded-md"
+                  className="px-4 py-2 text-xs font-medium border border-[#D8D2C6] hover:border-[#365B78] text-[#101D30] rounded-lg transition-colors"
                 >
                   Browse Full Global Directory
                 </Link>
@@ -279,7 +282,7 @@ export function FindBrokerPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              <p className="text-xs text-[#5B6472] font-mono tabular-nums">
+              <p className="text-xs text-[#5A6577] font-mono tabular-nums">
                 {results.length} informational match{results.length === 1 ? '' : 'es'} for {jurisdictionInfo?.name || country}
               </p>
               {results.map((b) => {
@@ -288,10 +291,10 @@ export function FindBrokerPage() {
                 return (
                   <article
                     key={b.slug}
-                    className="bg-white border border-[#E2DED6] rounded-md p-6 space-y-4"
+                    className="ymg-card ymg-card-interactive p-6 space-y-4"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3.5">
                         <BrokerLogo
                           slug={b.slug}
                           name={b.name}
@@ -299,12 +302,12 @@ export function FindBrokerPage() {
                           size="md"
                         />
                         <div>
-                          <h3 className="font-serif text-xl font-semibold text-[#0F1B2D]">
-                            <Link to={`/brokers/${b.slug}`} className="hover:text-[#1A4B84]">
+                          <h3 className="font-serif text-xl font-semibold text-[#101D30]">
+                            <Link to={`/brokers/${b.slug}`} className="hover:text-[#365B78] transition-colors">
                               {b.name}
                             </Link>
                           </h3>
-                          <p className="text-xs text-[#5B6472]">
+                          <p className="text-xs text-[#5A6577] mt-0.5">
                             <span className={`font-semibold ${statusColorClass(ctx?.eligibilityStatus || 'unverified')}`}>
                               {formatEligibilityLabel(ctx?.eligibilityStatus || 'unverified')}
                             </span>
@@ -320,18 +323,18 @@ export function FindBrokerPage() {
                         <button
                           type="button"
                           onClick={() => toggleCompareSlug(b.slug)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border whitespace-nowrap ${
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap transition-colors cursor-pointer ${
                             inCompare
-                              ? 'bg-[#1A4B84]/10 border-[#1A4B84] text-[#1A4B84]'
-                              : 'border-[#D8D3C8] text-[#0F1B2D]'
+                              ? 'bg-[#365B78]/10 border-[#365B78] text-[#365B78]'
+                              : 'border-[#D8D2C6] text-[#101D30] hover:border-[#C4A269]'
                           }`}
                         >
-                          <Scale className="w-3.5 h-3.5" />
+                          <Scale className="w-3.5 h-3.5 text-[#C4A269]" />
                           <span>{inCompare ? 'Selected' : 'Compare'}</span>
                         </button>
                         <Link
                           to={`/brokers/${b.slug}`}
-                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded whitespace-nowrap"
+                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg whitespace-nowrap transition-colors"
                         >
                           View Profile
                         </Link>
@@ -339,9 +342,9 @@ export function FindBrokerPage() {
                     </div>
 
                     {/* Transparent "Why this broker appears" explanation */}
-                    <div className="bg-[#F9F8F6] border border-[#ECE8DF] rounded p-3.5 text-xs space-y-1.5">
-                      <p className="font-semibold text-[#0F1B2D]">Why this broker appears in your results:</p>
-                      <p className="text-[#374151]">{ctx?.explanation}</p>
+                    <div className="bg-[#F8F7F3] border border-[#E7E2D8] rounded-lg p-3.5 text-xs space-y-1.5">
+                      <p className="font-semibold text-[#101D30]">Why this broker appears in your results:</p>
+                      <p className="text-[#334155]">{ctx?.explanation}</p>
                       {b.matchReasons?.length > 0 && (
                         <ul className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-[#146C43]">
                           {b.matchReasons.map((r: string, i: number) => (
@@ -354,24 +357,24 @@ export function FindBrokerPage() {
                       )}
                     </div>
 
-                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs pt-2 border-t border-[#F1EFEA]">
+                    <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs pt-2.5 border-t border-[#EFECE5]">
                       <div>
-                        <dt className="text-[#5B6472]">Leverage Cap ({country})</dt>
-                        <dd className="font-mono text-[#0F1B2D] mt-0.5">{ctx?.leverageCap || 'Not verified'}</dd>
+                        <dt className="text-[#5A6577]">Leverage Cap ({country})</dt>
+                        <dd className="font-mono text-[#101D30] mt-0.5">{ctx?.leverageCap || 'Not verified'}</dd>
                       </div>
                       <div>
-                        <dt className="text-[#5B6472]">Min. Deposit</dt>
-                        <dd className="font-mono tabular-nums text-[#0F1B2D] mt-0.5">
+                        <dt className="text-[#5A6577]">Min. Deposit</dt>
+                        <dd className="font-mono tabular-nums text-[#101D30] mt-0.5">
                           {b.minDeposit !== null ? `${b.minDepositCurrency} ${b.minDeposit}` : 'Not verified'}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[#5B6472]">Typical EUR/USD</dt>
-                        <dd className="font-mono text-[#0F1B2D] mt-0.5">{b.typicalSpreadEurUsd}</dd>
+                        <dt className="text-[#5A6577]">Typical EUR/USD</dt>
+                        <dd className="font-mono text-[#101D30] mt-0.5">{b.typicalSpreadEurUsd}</dd>
                       </div>
                       <div>
-                        <dt className="text-[#5B6472]">Demo / Islamic</dt>
-                        <dd className="text-[#0F1B2D] mt-0.5">
+                        <dt className="text-[#5A6577]">Demo / Islamic</dt>
+                        <dd className="text-[#101D30] mt-0.5">
                           {b.demo_account_available} / {b.islamic_account_available}
                         </dd>
                       </div>

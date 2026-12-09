@@ -1,10 +1,12 @@
 import heroArchitecture from '../assets/images/ymg_hero_architecture_1796635586632.jpg';
+import heroGlobe from '../assets/images/ymg_global_intelligence_globe_1796681462746.jpg';
 import regulatoryInstitution from '../assets/images/ymg_regulatory_institution_1796635586716.jpg';
 import educationDesk from '../assets/images/ymg_education_desk_1796635587982.jpg';
 import globalMarkets from '../assets/images/ymg_global_markets_1796635588955.jpg';
 
 export const YMG_IMAGES = {
   heroArchitecture,
+  heroGlobe,
   regulatoryInstitution,
   educationDesk,
   globalMarkets,

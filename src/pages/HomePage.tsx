@@ -64,18 +64,21 @@ export function HomePage() {
   return (
     <div>
       {/* 2-Column Balanced Institutional Hero */}
-      <section className="bg-white border-b border-[#E2DED6]">
-        <div className="max-w-[1280px] mx-auto px-6 py-12 lg:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+      <section className="ymg-hero-surface border-b border-[#E2DDD3]">
+        <div className="max-w-[1280px] mx-auto px-6 py-14 lg:py-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-stretch">
             <div className="lg:col-span-7 flex flex-col justify-between space-y-8">
               <div className="space-y-5">
-                <p className="text-xs font-medium tracking-wider uppercase text-[#1A4B84]">
-                  Independent Global Broker Intelligence · Topquest Limited, UK
-                </p>
-                <h1 className="font-serif text-4xl sm:text-5xl font-semibold tracking-tight text-[#0F1B2D] leading-[1.12]">
+                <div className="flex items-center gap-3">
+                  <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+                  <p className="text-xs font-semibold tracking-wider uppercase text-[#365B78]">
+                    Independent Global Broker Intelligence · Topquest Limited, UK
+                  </p>
+                </div>
+                <h1 className="font-serif text-4xl sm:text-[2.85rem] lg:text-[3.1rem] font-semibold tracking-tight text-[#101D30] leading-[1.1] [text-wrap:balance]">
                   Discover and compare financial brokers by verified legal entity and jurisdiction.
                 </h1>
-                <p className="text-base sm:text-lg text-[#374151] leading-relaxed max-w-2xl">
+                <p className="text-base sm:text-lg text-[#334155] leading-relaxed max-w-2xl">
                   A global broker brand often operates multiple subsidiaries with very different licences, leverage rules, and investor protections. Your Market Gateway maps each broker to its verified legal entity, public regulatory register, and applicable consumer safeguards.
                 </p>
               </div>
@@ -83,18 +86,18 @@ export function HomePage() {
               {/* Jurisdiction + Product Discovery Launcher */}
               <form
                 onSubmit={handleDiscoverySubmit}
-                className="bg-[#F9F8F6] border border-[#E2DED6] rounded-md p-5 space-y-4"
+                className="bg-white border border-[#DDD7CB] border-t-2 border-t-[#C4A269] rounded-xl p-6 shadow-[0_12px_32px_-16px_rgba(16,29,48,0.14)] space-y-5"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="hero-country" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+                    <label htmlFor="hero-country" className="block text-xs font-semibold text-[#101D30] mb-1.5">
                       Country or Jurisdiction of Residence
                     </label>
                     <select
                       id="hero-country"
                       value={selectedCountry}
                       onChange={(e) => setSelectedCountry(e.target.value)}
-                      className="w-full bg-white border border-[#D8D3C8] rounded px-3 py-2.5 text-sm text-[#0F1B2D] focus:border-[#1A4B84]"
+                      className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3.5 py-2.5 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
                     >
                       {jurisdictions.map((j) => (
                         <option key={j.iso2} value={j.iso2}>
@@ -104,14 +107,14 @@ export function HomePage() {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="hero-product" className="block text-xs font-semibold text-[#0F1B2D] mb-1.5">
+                    <label htmlFor="hero-product" className="block text-xs font-semibold text-[#101D30] mb-1.5">
                       Financial Product of Interest
                     </label>
                     <select
                       id="hero-product"
                       value={heroProduct}
                       onChange={(e) => setHeroProduct(e.target.value)}
-                      className="w-full bg-white border border-[#D8D3C8] rounded px-3 py-2.5 text-sm text-[#0F1B2D] focus:border-[#1A4B84]"
+                      className="w-full bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3.5 py-2.5 text-sm text-[#101D30] focus:bg-white focus:border-[#365B78] transition-colors"
                     >
                       <option value="forex">Forex (Spot &amp; Margin FX)</option>
                       <option value="cfds">Contracts for Difference (CFDs)</option>
@@ -127,17 +130,17 @@ export function HomePage() {
                 <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0F1B2D] hover:bg-[#1A4B84] rounded-md transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-5.5 py-2.5 text-sm font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg shadow-xs transition-colors duration-200 whitespace-nowrap cursor-pointer"
                   >
                     <span>Explore Eligible Brokers</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
-                  <div className="flex items-center gap-4 text-xs text-[#5B6472]">
-                    <Link to="/compare" className="hover:text-[#0F1B2D] underline underline-offset-4">
+                  <div className="flex items-center gap-4 text-xs text-[#5A6577]">
+                    <Link to="/compare" className="hover:text-[#101D30] underline decoration-[#C4A269] underline-offset-4 transition-colors">
                       Open Side-by-Side Comparison
                     </Link>
                     <span aria-hidden="true">·</span>
-                    <Link to="/methodology" className="hover:text-[#0F1B2D] underline underline-offset-4">
+                    <Link to="/methodology" className="hover:text-[#101D30] underline decoration-[#C4A269] underline-offset-4 transition-colors">
                       Our Research Policy
                     </Link>
                   </div>
@@ -146,45 +149,48 @@ export function HomePage() {
             </div>
 
             <div className="lg:col-span-5">
-              <EditorialImage
-                src={YMG_IMAGES.heroArchitecture}
-                alt="International financial centre skyline representing cross-border market infrastructure"
-                className="h-72 lg:h-full rounded-md border border-[#E2DED6]"
-              />
+              <div className="h-72 lg:h-full rounded-xl overflow-hidden bg-[#101D30] border border-[#101D30]/20 ring-1 ring-[#C4A269]/25 shadow-[0_22px_48px_-18px_rgba(16,29,48,0.34)]">
+                <EditorialImage
+                  src={YMG_IMAGES.heroGlobe}
+                  alt="Illuminated global financial intelligence globe with international connectivity arcs representing cross-border broker regulation"
+                  className="h-72 lg:h-full"
+                  priority
+                />
+              </div>
             </div>
           </div>
 
           {/* Full-width 4-Column Live Database Coverage Strip */}
-          <div className="mt-10 pt-8 border-t border-[#E2DED6] grid grid-cols-2 lg:grid-cols-4 gap-6">
-            <div>
-              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#0F1B2D] tabular-nums">
+          <div className="mt-12 pt-8 border-t border-[#E2DDD3] grid grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="bg-white/90 border border-[#E2DDD3] border-t-2 border-t-[#C4A269]/75 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(16,29,48,0.03)]">
+              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#101D30] tabular-nums">
                 {stats ? stats.jurisdictionsTotal : '—'}
               </p>
-              <p className="text-xs text-[#5B6472] mt-1">
+              <p className="text-xs text-[#5A6577] mt-1.5 leading-snug">
                 Jurisdictions across {stats ? stats.continentsCovered : '—'} continents
               </p>
             </div>
-            <div>
-              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#0F1B2D] tabular-nums">
+            <div className="bg-white/90 border border-[#E2DDD3] border-t-2 border-t-[#C4A269]/75 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(16,29,48,0.03)]">
+              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#101D30] tabular-nums">
                 {stats ? stats.legalEntitiesVerified : '—'}
               </p>
-              <p className="text-xs text-[#5B6472] mt-1">
+              <p className="text-xs text-[#5A6577] mt-1.5 leading-snug">
                 Verified broker legal entities ({stats ? stats.brokersPublished : '—'} brands)
               </p>
             </div>
-            <div>
-              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#0F1B2D] tabular-nums">
+            <div className="bg-white/90 border border-[#E2DDD3] border-t-2 border-t-[#C4A269]/75 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(16,29,48,0.03)]">
+              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#101D30] tabular-nums">
                 {stats ? stats.regulatorsTotal : '—'}
               </p>
-              <p className="text-xs text-[#5B6472] mt-1">
+              <p className="text-xs text-[#5A6577] mt-1.5 leading-snug">
                 Financial regulatory authorities indexed
               </p>
             </div>
-            <div>
-              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#0F1B2D] tabular-nums">
+            <div className="bg-white/90 border border-[#E2DDD3] border-t-2 border-t-[#C4A269]/75 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(16,29,48,0.03)]">
+              <p className="font-mono text-2xl sm:text-3xl font-semibold text-[#101D30] tabular-nums">
                 {stats ? stats.evidenceRecordsVerified : '—'}
               </p>
-              <p className="text-xs text-[#5B6472] mt-1">
+              <p className="text-xs text-[#5A6577] mt-1.5 leading-snug">
                 Primary evidence records linked to registers
               </p>
             </div>
@@ -193,26 +199,29 @@ export function HomePage() {
       </section>
 
       {/* Section 2: Jurisdiction-Specific Broker Snapshot */}
-      <section className="max-w-[1280px] mx-auto px-6 py-16">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#E2DED6]">
+      <section className="max-w-[1280px] mx-auto px-6 py-20">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#E2DDD3]">
           <div>
-            <p className="text-xs font-medium text-[#1A4B84] mb-1">
-              Jurisdiction-Aware Registry · {selectedJurisdictionObj?.flag_emoji} {selectedJurisdictionObj?.name || selectedCountry}
-            </p>
-            <h2 className="font-serif text-3xl font-semibold text-[#0F1B2D]">
+            <div className="flex items-center gap-2.5 mb-1.5">
+              <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+              <p className="text-xs font-semibold text-[#365B78]">
+                Jurisdiction-Aware Registry · {selectedJurisdictionObj?.flag_emoji} {selectedJurisdictionObj?.name || selectedCountry}
+              </p>
+            </div>
+            <h2 className="font-serif text-3xl font-semibold text-[#101D30]">
               Brokers mapped for {selectedJurisdictionObj?.name || selectedCountry}
             </h2>
           </div>
-          <div className="flex items-center gap-4 text-sm">
+          <div className="flex items-center gap-5 text-sm">
             {selectedJurisdictionObj && (
               <Link
                 to={`/countries/${selectedJurisdictionObj.slug}`}
-                className="text-[#1A4B84] hover:text-[#0F1B2D] font-medium whitespace-nowrap"
+                className="text-[#365B78] hover:text-[#101D30] font-medium whitespace-nowrap transition-colors"
               >
                 Read {selectedJurisdictionObj.name} regulatory guide →
               </Link>
             )}
-            <Link to="/brokers" className="text-[#5B6472] hover:text-[#0F1B2D] whitespace-nowrap">
+            <Link to="/brokers" className="text-[#5A6577] hover:text-[#101D30] whitespace-nowrap transition-colors">
               Full directory
             </Link>
           </div>
@@ -221,29 +230,29 @@ export function HomePage() {
         {loadingBrokers ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
             {[1, 2, 3, 4].map((n) => (
-              <div key={n} className="h-44 bg-white border border-[#E2DED6] rounded-md animate-pulse" />
+              <div key={n} className="h-44 bg-white border border-[#E2DDD3] rounded-xl animate-pulse" />
             ))}
           </div>
         ) : localBrokers.length === 0 ? (
-          <div className="mt-8 bg-white border border-[#E2DED6] rounded-md p-8">
-            <p className="font-serif text-lg font-semibold text-[#0F1B2D] mb-2">
+          <div className="mt-8 ymg-card p-8">
+            <p className="font-serif text-lg font-semibold text-[#101D30] mb-2">
               No verified local broker profiles currently mapped for {selectedJurisdictionObj?.name || selectedCountry}
             </p>
-            <p className="text-sm text-[#374151] max-w-2xl mb-4">
+            <p className="text-sm text-[#334155] max-w-2xl mb-5 leading-relaxed">
               Your Market Gateway does not invent local availability or copy offshore claims into researched-only jurisdictions. Review the local regulatory brief or inspect our global directory to verify international entities directly.
             </p>
             <div className="flex flex-wrap gap-4 text-sm">
               {selectedJurisdictionObj && (
                 <Link
                   to={`/countries/${selectedJurisdictionObj.slug}`}
-                  className="px-4 py-2 bg-[#0F1B2D] text-white rounded-md font-medium"
+                  className="px-4.5 py-2.5 bg-[#101D30] hover:bg-[#365B78] text-white rounded-lg font-medium transition-colors"
                 >
                   View {selectedJurisdictionObj.name} Regulatory Overview
                 </Link>
               )}
               <Link
                 to="/brokers"
-                className="px-4 py-2 bg-white border border-[#D8D3C8] text-[#0F1B2D] rounded-md font-medium"
+                className="px-4.5 py-2.5 bg-white border border-[#D8D2C6] hover:border-[#365B78] text-[#101D30] rounded-lg font-medium transition-colors"
               >
                 Browse Global Broker Directory
               </Link>
@@ -257,11 +266,11 @@ export function HomePage() {
               return (
                 <article
                   key={broker.slug}
-                  className="bg-white border border-[#E2DED6] rounded-md p-6 flex flex-col justify-between gap-5"
+                  className="ymg-card ymg-card-interactive p-6 flex flex-col justify-between gap-5"
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-3.5">
                     <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3.5">
                         <BrokerLogo
                           slug={broker.slug}
                           name={broker.name}
@@ -269,12 +278,12 @@ export function HomePage() {
                           size="md"
                         />
                         <div>
-                          <h3 className="font-serif text-xl font-semibold text-[#0F1B2D]">
-                            <Link to={`/brokers/${broker.slug}`} className="hover:text-[#1A4B84]">
+                          <h3 className="font-serif text-xl font-semibold text-[#101D30]">
+                            <Link to={`/brokers/${broker.slug}`} className="hover:text-[#365B78] transition-colors">
                               {broker.name}
                             </Link>
                           </h3>
-                          <p className="text-xs text-[#5B6472]">
+                          <p className="text-xs text-[#5A6577] mt-0.5">
                             <span className={`font-medium ${statusColorClass(ctx?.eligibilityStatus || broker.admission_status)}`}>
                               {ctx ? formatEligibilityLabel(ctx.eligibilityStatus) : formatAdmissionLabel(broker.admission_status)}
                             </span>
@@ -287,45 +296,45 @@ export function HomePage() {
                       </div>
                     </div>
 
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 pt-3 border-t border-[#F1EFEA] text-xs">
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 pt-3.5 border-t border-[#EFECE5] text-xs">
                       <div>
-                        <dt className="text-[#5B6472]">Applicable Legal Entity</dt>
-                        <dd className="font-medium text-[#0F1B2D] mt-0.5">{ctx?.applicableLegalEntity || 'See profile'}</dd>
+                        <dt className="text-[#5A6577]">Applicable Legal Entity</dt>
+                        <dd className="font-medium text-[#101D30] mt-0.5">{ctx?.applicableLegalEntity || 'See profile'}</dd>
                       </div>
                       <div>
-                        <dt className="text-[#5B6472]">Regulator &amp; Licence</dt>
-                        <dd className="font-mono text-[#0F1B2D] mt-0.5">
+                        <dt className="text-[#5A6577]">Regulator &amp; Licence</dt>
+                        <dd className="font-mono text-[#101D30] mt-0.5">
                           {ctx?.regulator || 'N/A'} · {ctx?.licenceNumber || 'Not verified'}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-[#5B6472]">Retail Leverage Cap</dt>
-                        <dd className="font-mono tabular-nums text-[#0F1B2D] mt-0.5">{ctx?.leverageCap || 'Not verified'}</dd>
+                        <dt className="text-[#5A6577]">Retail Leverage Cap</dt>
+                        <dd className="font-mono tabular-nums text-[#101D30] mt-0.5">{ctx?.leverageCap || 'Not verified'}</dd>
                       </div>
                       <div>
-                        <dt className="text-[#5B6472]">Minimum Deposit / EUR/USD</dt>
-                        <dd className="font-mono tabular-nums text-[#0F1B2D] mt-0.5">
+                        <dt className="text-[#5A6577]">Minimum Deposit / EUR/USD</dt>
+                        <dd className="font-mono tabular-nums text-[#101D30] mt-0.5">
                           {broker.minDeposit !== null ? `${broker.minDepositCurrency} ${broker.minDeposit}` : 'Not verified'} · {broker.typicalSpreadEurUsd}
                         </dd>
                       </div>
                     </dl>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#F1EFEA]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#EFECE5]">
                     <div className="flex items-center gap-4 text-xs font-medium">
-                      <Link to={`/brokers/${broker.slug}`} className="text-[#1A4B84] hover:text-[#0F1B2D]">
+                      <Link to={`/brokers/${broker.slug}`} className="text-[#365B78] hover:text-[#101D30] transition-colors">
                         View Broker Profile
                       </Link>
                       <button
                         type="button"
                         onClick={() => toggleCompareSlug(broker.slug)}
-                        className="inline-flex items-center gap-1.5 text-[#374151] hover:text-[#0F1B2D]"
+                        className="inline-flex items-center gap-1.5 text-[#334155] hover:text-[#101D30] transition-colors cursor-pointer"
                       >
-                        <Scale className="w-3.5 h-3.5" />
+                        <Scale className="w-3.5 h-3.5 text-[#C4A269]" />
                         <span>{inCompare ? 'Remove from Compare' : 'Compare Broker'}</span>
                       </button>
                     </div>
-                    <span className="text-[11px] font-mono text-[#5B6472]">
+                    <span className="text-[11px] font-mono text-[#5A6577]">
                       Verified {broker.verification_date || 'Pending'}
                     </span>
                   </div>
@@ -337,60 +346,63 @@ export function HomePage() {
       </section>
 
       {/* Section 3: How YMG Works — Institutional Architecture */}
-      <section className="bg-white border-y border-[#E2DED6] py-16">
+      <section className="bg-white border-y border-[#E2DDD3] py-20">
         <div className="max-w-[1280px] mx-auto px-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
             <div className="lg:col-span-5">
               <EditorialImage
                 src={YMG_IMAGES.regulatoryInstitution}
                 alt="Financial regulatory institution architectural facade"
-                className="h-80 rounded-md border border-[#E2DED6]"
+                className="h-80 rounded-xl border border-[#E2DDD3] shadow-[0_14px_34px_-16px_rgba(16,29,48,0.2)]"
                 caption="Primary register verification precedes comparison admission."
               />
             </div>
             <div className="lg:col-span-7 space-y-6">
               <div>
-                <p className="text-xs font-medium text-[#1A4B84] mb-1">Evidence-Backed Entity Architecture</p>
-                <h2 className="font-serif text-3xl font-semibold text-[#0F1B2D]">
+                <div className="flex items-center gap-2.5 mb-1.5">
+                  <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+                  <p className="text-xs font-semibold text-[#365B78]">Evidence-Backed Entity Architecture</p>
+                </div>
+                <h2 className="font-serif text-3xl font-semibold text-[#101D30]">
                   Why we separate brand names from legal entities
                 </h2>
               </div>
-              <p className="text-sm sm:text-base text-[#374151] leading-relaxed">
+              <p className="text-sm sm:text-base text-[#334155] leading-relaxed">
                 Most comparison sites list a single set of global badges on every broker page. In reality, regulatory licences, client-money segregation, negative balance protection, and compensation schemes like FSCS, SIPC, CIPF, or ICF never transfer across sister companies.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-2">
-                <div className="space-y-2 border-t border-[#E2DED6] pt-4">
-                  <ShieldCheck className="w-5 h-5 text-[#1A4B84]" strokeWidth={1.75} />
-                  <h3 className="font-serif text-base font-semibold text-[#0F1B2D]">01. Entity Mapping</h3>
-                  <p className="text-xs text-[#5B6472] leading-relaxed">
+                <div className="space-y-2 border-t-2 border-t-[#C4A269]/70 pt-4">
+                  <ShieldCheck className="w-5 h-5 text-[#365B78]" strokeWidth={1.75} />
+                  <h3 className="font-serif text-base font-semibold text-[#101D30]">01. Entity Mapping</h3>
+                  <p className="text-xs text-[#5A6577] leading-relaxed">
                     Every licence number is attached to its exact corporate subsidiary and public regulator register.
                   </p>
                 </div>
-                <div className="space-y-2 border-t border-[#E2DED6] pt-4">
-                  <Globe className="w-5 h-5 text-[#1A4B84]" strokeWidth={1.75} />
-                  <h3 className="font-serif text-base font-semibold text-[#0F1B2D]">02. Jurisdiction Rules</h3>
-                  <p className="text-xs text-[#5B6472] leading-relaxed">
+                <div className="space-y-2 border-t-2 border-t-[#C4A269]/70 pt-4">
+                  <Globe className="w-5 h-5 text-[#365B78]" strokeWidth={1.75} />
+                  <h3 className="font-serif text-base font-semibold text-[#101D30]">02. Jurisdiction Rules</h3>
+                  <p className="text-xs text-[#5A6577] leading-relaxed">
                     Restricted products (such as US retail CFDs or UK retail crypto CFDs) are explicitly isolated.
                   </p>
                 </div>
-                <div className="space-y-2 border-t border-[#E2DED6] pt-4">
-                  <BookOpen className="w-5 h-5 text-[#1A4B84]" strokeWidth={1.75} />
-                  <h3 className="font-serif text-base font-semibold text-[#0F1B2D]">03. Zero Fabrication</h3>
-                  <p className="text-xs text-[#5B6472] leading-relaxed">
+                <div className="space-y-2 border-t-2 border-t-[#C4A269]/70 pt-4">
+                  <BookOpen className="w-5 h-5 text-[#365B78]" strokeWidth={1.75} />
+                  <h3 className="font-serif text-base font-semibold text-[#101D30]">03. Zero Fabrication</h3>
+                  <p className="text-xs text-[#5A6577] leading-relaxed">
                     Unverified optional fields are displayed transparently as “Not verified” rather than estimated.
                   </p>
                 </div>
               </div>
 
-              <div className="pt-2 flex flex-wrap gap-5 text-sm font-medium">
-                <Link to="/regulators" className="text-[#1A4B84] hover:text-[#0F1B2D]">
+              <div className="pt-2 flex flex-wrap gap-6 text-sm font-medium">
+                <Link to="/regulators" className="text-[#365B78] hover:text-[#101D30] transition-colors">
                   Explore Global Regulators →
                 </Link>
-                <Link to="/products" className="text-[#1A4B84] hover:text-[#0F1B2D]">
+                <Link to="/products" className="text-[#365B78] hover:text-[#101D30] transition-colors">
                   Understand Financial Products →
                 </Link>
-                <Link to="/trader-protection" className="text-[#1A4B84] hover:text-[#0F1B2D]">
+                <Link to="/trader-protection" className="text-[#365B78] hover:text-[#101D30] transition-colors">
                   Trader Protection Centre →
                 </Link>
               </div>
@@ -400,15 +412,18 @@ export function HomePage() {
       </section>
 
       {/* Section 4: Trader Education & Protection Highlights */}
-      <section className="max-w-[1280px] mx-auto px-6 py-16">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E2DED6]">
+      <section className="max-w-[1280px] mx-auto px-6 py-20">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E2DDD3]">
           <div>
-            <p className="text-xs font-medium text-[#1A4B84] mb-1">Independent Research &amp; Consumer Awareness</p>
-            <h2 className="font-serif text-3xl font-semibold text-[#0F1B2D]">
+            <div className="flex items-center gap-2.5 mb-1.5">
+              <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+              <p className="text-xs font-semibold text-[#365B78]">Independent Research &amp; Consumer Awareness</p>
+            </div>
+            <h2 className="font-serif text-3xl font-semibold text-[#101D30]">
               Education &amp; Trader Protection Centre
             </h2>
           </div>
-          <Link to="/education" className="text-sm font-medium text-[#1A4B84] hover:text-[#0F1B2D]">
+          <Link to="/education" className="text-sm font-medium text-[#365B78] hover:text-[#101D30] transition-colors">
             View all guides &amp; glossary →
           </Link>
         </div>
@@ -418,23 +433,23 @@ export function HomePage() {
             <EditorialImage
               src={YMG_IMAGES.educationDesk}
               alt="Financial researcher reference ledger and study workspace"
-              className="h-64 lg:h-full rounded-md border border-[#E2DED6]"
+              className="h-64 lg:h-full rounded-xl border border-[#E2DDD3] shadow-[0_14px_34px_-16px_rgba(16,29,48,0.18)]"
             />
           </div>
-          <div className="lg:col-span-7 divide-y divide-[#E2DED6] bg-white border border-[#E2DED6] rounded-md px-6">
+          <div className="lg:col-span-7 divide-y divide-[#EFECE5] ymg-card px-7">
             {articles.map((art) => (
-              <article key={art.slug} className="py-5 first:pt-6 last:pb-6">
-                <p className="text-xs text-[#5B6472] mb-1.5">
-                  <span className="font-medium text-[#1A4B84]">{art.category}</span>
+              <article key={art.slug} className="py-5.5 first:pt-6 last:pb-6">
+                <p className="text-xs text-[#5A6577] mb-1.5">
+                  <span className="font-semibold text-[#365B78]">{art.category}</span>
                   <span aria-hidden="true"> · </span>
                   <span className="tabular-nums">{art.reading_time_minutes} min read</span>
                 </p>
-                <h3 className="font-serif text-xl font-semibold text-[#0F1B2D] mb-2">
-                  <Link to={`/education/${art.slug}`} className="hover:text-[#1A4B84]">
+                <h3 className="font-serif text-xl font-semibold text-[#101D30] mb-2">
+                  <Link to={`/education/${art.slug}`} className="hover:text-[#365B78] transition-colors">
                     {art.title}
                   </Link>
                 </h3>
-                <p className="text-sm text-[#374151] leading-relaxed">{art.summary}</p>
+                <p className="text-sm text-[#334155] leading-relaxed">{art.summary}</p>
               </article>
             ))}
           </div>

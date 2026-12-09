@@ -5,6 +5,8 @@ import { useYmg } from '../context/YmgContext';
 import { apiGet, asArray } from '../lib/api';
 import { BrokerLogo } from './BrokerLogo';
 import { YmgLogo, YmgLogoMark } from './YmgLogo';
+import { TOOL_CATALOG, getToolBySlug } from '../../shared/tools/catalog';
+import { searchToolGuides } from '../../shared/tools/guides';
 
 interface SearchResults {
   query: string;
@@ -77,18 +79,36 @@ export function Layout({ children }: { children: React.ReactNode }) {
     { to: '/compare', label: 'Compare' },
     { to: '/countries', label: 'Jurisdictions' },
     { to: '/regulators', label: 'Regulators' },
+    { to: '/tools', label: 'Toolkit' },
     { to: '/education', label: 'Education' },
   ];
 
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const matchingTools =
+    normalizedSearch.length >= 2
+      ? TOOL_CATALOG.filter(
+          (t) =>
+            t.title.toLowerCase().includes(normalizedSearch) ||
+            t.shortTitle.toLowerCase().includes(normalizedSearch) ||
+            t.summary.toLowerCase().includes(normalizedSearch) ||
+            t.keywords.some((k) => k.includes(normalizedSearch))
+        ).slice(0, 5)
+      : [];
+
+  const matchingGuides =
+    normalizedSearch.length >= 2 ? searchToolGuides(normalizedSearch).slice(0, 4) : [];
+
   const hasResults =
-    searchResults &&
-    (searchResults.brokers.length > 0 ||
-      searchResults.legalEntities.length > 0 ||
-      searchResults.jurisdictions.length > 0 ||
-      searchResults.regulators.length > 0 ||
-      searchResults.products.length > 0 ||
-      searchResults.articles.length > 0 ||
-      searchResults.glossary.length > 0);
+    matchingTools.length > 0 ||
+    matchingGuides.length > 0 ||
+    (searchResults &&
+      (searchResults.brokers.length > 0 ||
+        searchResults.legalEntities.length > 0 ||
+        searchResults.jurisdictions.length > 0 ||
+        searchResults.regulators.length > 0 ||
+        searchResults.products.length > 0 ||
+        searchResults.articles.length > 0 ||
+        searchResults.glossary.length > 0));
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F7F3] text-[#101D30]">
@@ -104,10 +124,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <YmgLogo size="md" showWordmark />
           </Link>
 
-          {/* Zone 2: 5 concise single-line navigation links */}
+          {/* Zone 2: Concise single-line navigation links */}
           <nav
             aria-label="Primary Navigation"
-            className="hidden md:flex items-center gap-8 text-sm font-medium text-[#334155]"
+            className="hidden md:flex items-center gap-6 lg:gap-7 text-sm font-medium text-[#334155]"
           >
             {navLinks.map((item) => {
               const active = location.pathname.startsWith(item.to);
@@ -218,7 +238,43 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     </p>
                   ) : (
                     <div className="space-y-3">
-                      {searchResults.brokers.length > 0 && (
+                      {matchingTools.length > 0 && (
+                        <div>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Trader&apos;s Toolkit</p>
+                          {matchingTools.map((t) => (
+                            <button
+                              key={t.slug}
+                              type="button"
+                              onClick={() => navigate(`/tools/${t.slug}`)}
+                              className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg flex items-center justify-between gap-2 text-xs transition-colors"
+                            >
+                              <span className="font-medium text-[#101D30]">{t.title}</span>
+                              <span className="text-[#365B78] shrink-0">{t.categoryLabel}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {matchingGuides.length > 0 && (
+                        <div>
+                          <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Toolkit How-To Guides</p>
+                          {matchingGuides.map((g) => {
+                            const t = getToolBySlug(g.slug);
+                            if (!t) return null;
+                            return (
+                              <button
+                                key={`guide-${g.slug}`}
+                                type="button"
+                                onClick={() => navigate(`/tools/${g.slug}/guide`)}
+                                className="w-full text-left px-2.5 py-1.5 hover:bg-[#F8F7F3] rounded-lg flex items-center justify-between gap-2 text-xs transition-colors"
+                              >
+                                <span className="font-medium text-[#101D30]">{t.shortTitle} Guide</span>
+                                <span className="text-[#5A6577] shrink-0">How-To · {g.readingTimeMinutes} min</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {searchResults && searchResults.brokers.length > 0 && (
                         <div>
                           <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Brokers</p>
                           {searchResults.brokers.map((b) => (
@@ -242,7 +298,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           ))}
                         </div>
                       )}
-                      {searchResults.legalEntities.length > 0 && (
+                      {searchResults && searchResults.legalEntities.length > 0 && (
                         <div>
                           <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Legal Entities & Licences</p>
                           {searchResults.legalEntities.map((le, idx) => (
@@ -260,7 +316,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           ))}
                         </div>
                       )}
-                      {searchResults.jurisdictions.length > 0 && (
+                      {searchResults && searchResults.jurisdictions.length > 0 && (
                         <div>
                           <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Jurisdictions</p>
                           {searchResults.jurisdictions.map((j) => (
@@ -275,7 +331,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           ))}
                         </div>
                       )}
-                      {searchResults.regulators.length > 0 && (
+                      {searchResults && searchResults.regulators.length > 0 && (
                         <div>
                           <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Regulatory Authorities</p>
                           {searchResults.regulators.map((r) => (
@@ -291,7 +347,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           ))}
                         </div>
                       )}
-                      {searchResults.articles.length > 0 && (
+                      {searchResults && searchResults.articles.length > 0 && (
                         <div>
                           <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Education & Protection</p>
                           {searchResults.articles.map((a) => (
@@ -306,7 +362,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                           ))}
                         </div>
                       )}
-                      {searchResults.glossary.length > 0 && (
+                      {searchResults && searchResults.glossary.length > 0 && (
                         <div>
                           <p className="text-[11px] font-semibold text-[#5A6577] mb-1">Glossary</p>
                           {searchResults.glossary.map((g) => (
@@ -388,8 +444,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div>
-            <p className="font-serif text-base font-semibold text-white mb-3.5">Education & Protection</p>
+            <p className="font-serif text-base font-semibold text-white mb-3.5">Education &amp; Toolkit</p>
             <ul className="space-y-2.5 text-[#CBD5E1]">
+              <li><Link to="/tools" className="hover:text-white transition-colors">Trader&apos;s Toolkit (9 Calculators)</Link></li>
+              <li><Link to="/tools/guides" className="hover:text-white transition-colors">Toolkit Help Centre &amp; Guides</Link></li>
               <li><Link to="/education" className="hover:text-white transition-colors">Education Centre</Link></li>
               <li><Link to="/trader-protection" className="hover:text-white transition-colors">Trader Protection Centre</Link></li>
               <li><Link to="/glossary" className="hover:text-white transition-colors">Financial Glossary</Link></li>

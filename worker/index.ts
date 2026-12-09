@@ -2,6 +2,7 @@ import { createD1Adapter, type WorkerEnv } from './db.ts';
 import { handlePublicRequest } from './publicApi.ts';
 import { handleAdminRequest } from './adminApi.ts';
 import { jsonResponse, withSecurityHeaders } from './http.ts';
+import { getWorkerReferenceFxRates } from './marketFeeds.ts';
 
 function isWorkerApiPath(pathname: string): boolean {
   return (
@@ -25,6 +26,16 @@ export default {
           service: 'Your Market Gateway',
           runtime: 'cloudflare-workers',
           databaseBound: Boolean(env.DB),
+        });
+      }
+
+      if (request.method.toUpperCase() === 'GET' && pathname === '/api/public/tools/fx-rates') {
+        const base = (url.searchParams.get('base') || 'USD').trim().toUpperCase();
+        const forceRefresh =
+          url.searchParams.get('refresh') === '1' || url.searchParams.get('refresh') === 'true';
+        const payload = await getWorkerReferenceFxRates(base, { forceRefresh });
+        return jsonResponse(payload, 200, {
+          'Cache-Control': forceRefresh ? 'no-store' : 'public, max-age=300',
         });
       }
 

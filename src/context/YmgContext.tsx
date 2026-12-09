@@ -206,14 +206,36 @@ export function useYmg() {
   return ctx;
 }
 
+function upsertMeta(attr: 'name' | 'property', key: string, content: string) {
+  let tag = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+  if (!tag) {
+    tag = document.createElement('meta');
+    tag.setAttribute(attr, key);
+    document.head.appendChild(tag);
+  }
+  tag.setAttribute('content', content);
+}
+
 export function usePageMeta(title: string, description: string) {
   useEffect(() => {
-    document.title = `${title} — Your Market Gateway`;
-    const metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc) metaDesc.setAttribute('content', description);
-    const ogTitle = document.querySelector('meta[property="og:title"]');
-    if (ogTitle) ogTitle.setAttribute('content', `${title} — Your Market Gateway`);
-    const ogDesc = document.querySelector('meta[property="og:description"]');
-    if (ogDesc) ogDesc.setAttribute('content', description);
+    const fullTitle = `${title} — Your Market Gateway`;
+    document.title = fullTitle;
+    upsertMeta('name', 'description', description);
+    upsertMeta('property', 'og:title', fullTitle);
+    upsertMeta('property', 'og:description', description);
+    upsertMeta('name', 'twitter:title', fullTitle);
+    upsertMeta('name', 'twitter:description', description);
+
+    if (typeof window !== 'undefined' && window.location) {
+      const canonicalHref = `${window.location.origin}${window.location.pathname}`;
+      upsertMeta('property', 'og:url', canonicalHref);
+      let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!canonical) {
+        canonical = document.createElement('link');
+        canonical.rel = 'canonical';
+        document.head.appendChild(canonical);
+      }
+      canonical.href = canonicalHref;
+    }
   }, [title, description]);
 }

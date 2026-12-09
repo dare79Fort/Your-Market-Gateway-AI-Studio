@@ -7,6 +7,8 @@ import {
   findSafePublicReferralForBroker,
 } from '../services/commercialEngine.ts';
 import { detectVisitorJurisdiction } from '../services/geoLocation.ts';
+import { getReferenceFxRates } from '../services/marketFeeds.ts';
+import { TOOL_CATALOG } from '../../shared/tools/catalog.ts';
 
 export function createPublicRouter(db: Database.Database): Router {
   const router = Router();
@@ -49,6 +51,15 @@ export function createPublicRouter(db: Database.Database): Router {
         jurisdiction: null,
       });
     }
+  });
+
+  // Trader's Toolkit reference FX rates (zero secrets, free multi-currency reference feed + ECB fallback + offline fallback)
+  router.get('/api/public/tools/fx-rates', async (req, res) => {
+    const base = String(req.query.base || 'USD').trim().toUpperCase();
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const payload = await getReferenceFxRates(base, { forceRefresh });
+    res.setHeader('Cache-Control', forceRefresh ? 'no-store' : 'public, max-age=300');
+    res.json(payload);
   });
 
   // Global search across all public entities
@@ -1037,6 +1048,10 @@ export function createPublicRouter(db: Database.Database): Router {
       '/products',
       '/platforms',
       '/education',
+      '/tools',
+      '/tools/guides',
+      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}`),
+      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}/guide`),
       '/trader-protection',
       '/glossary',
       '/faq',

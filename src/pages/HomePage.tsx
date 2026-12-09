@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Scale, ShieldCheck, BookOpen, Globe } from 'lucide-react';
+import { ArrowRight, Scale, ShieldCheck, BookOpen, Globe, Calculator, Coins, Clock } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
 import { apiGet, asArray, YMG_IMAGES, formatAdmissionLabel, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { EditorialImage } from '../components/EditorialImage';
@@ -408,6 +408,82 @@ export function HomePage() {
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Section 3B: YMG Trader's Toolkit Showcase */}
+      <section className="max-w-[1280px] mx-auto px-6 pt-20">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-[#E2DDD3]">
+          <div>
+            <div className="flex items-center gap-2.5 mb-1.5">
+              <span className="ymg-gold-rule shrink-0" aria-hidden="true" />
+              <p className="text-xs font-semibold text-[#365B78]">Quantitative Risk &amp; Planning Suite</p>
+            </div>
+            <h2 className="font-serif text-3xl font-semibold text-[#101D30]">
+              YMG Trader&apos;s Toolkit
+            </h2>
+          </div>
+          <Link to="/tools" className="text-sm font-medium text-[#365B78] hover:text-[#101D30] transition-colors whitespace-nowrap">
+            Explore all 9 calculators →
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mt-8">
+          <Link
+            to="/tools/position-size"
+            className="ymg-card ymg-card-interactive border-t-2 border-t-[#C4A269]/80 p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2.5">
+              <Calculator className="w-4.5 h-4.5 text-[#365B78]" />
+              <h3 className="font-serif text-lg font-semibold text-[#101D30]">Position Size &amp; Risk</h3>
+              <p className="text-xs text-[#334155] leading-relaxed">
+                Calculate standard, mini, and micro lot sizes from account equity, risk %, and stop-loss distance.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-[#365B78]">Open calculator →</span>
+          </Link>
+
+          <Link
+            to="/tools/margin-leverage"
+            className="ymg-card ymg-card-interactive border-t-2 border-t-[#C4A269]/80 p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2.5">
+              <ShieldCheck className="w-4.5 h-4.5 text-[#365B78]" />
+              <h3 className="font-serif text-lg font-semibold text-[#101D30]">Margin &amp; Leverage</h3>
+              <p className="text-xs text-[#334155] leading-relaxed">
+                Model initial margin, free margin, and stop-out pip buffers against your jurisdiction&apos;s retail caps.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-[#365B78]">Open calculator →</span>
+          </Link>
+
+          <Link
+            to="/tools/pip-value"
+            className="ymg-card ymg-card-interactive border-t-2 border-t-[#C4A269]/80 p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2.5">
+              <Coins className="w-4.5 h-4.5 text-[#365B78]" />
+              <h3 className="font-serif text-lg font-semibold text-[#101D30]">Pip Value &amp; Spread Cost</h3>
+              <p className="text-xs text-[#334155] leading-relaxed">
+                Verify exact pip values across FX, gold, and indices plus round-trip spread and commission breakeven.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-[#365B78]">Open calculator →</span>
+          </Link>
+
+          <Link
+            to="/tools/market-sessions"
+            className="ymg-card ymg-card-interactive border-t-2 border-t-[#C4A269]/80 p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2.5">
+              <Clock className="w-4.5 h-4.5 text-[#365B78]" />
+              <h3 className="font-serif text-lg font-semibold text-[#101D30]">Global Market Sessions</h3>
+              <p className="text-xs text-[#334155] leading-relaxed">
+                Track live Sydney, Tokyo, London, and New York liquidity sessions and peak overlap windows.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-[#365B78]">View live hours →</span>
+          </Link>
         </div>
       </section>
 

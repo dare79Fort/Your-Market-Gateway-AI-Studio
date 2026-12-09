@@ -4,6 +4,7 @@ import { parseJsonArray } from './crypto.ts';
 import { evaluateReferralLinkByCode, findSafePublicReferralForBroker } from './commercialEngine.ts';
 import { detectWorkerVisitorJurisdiction } from './geo.ts';
 import { jsonResponse, readJsonBody, textResponse } from './http.ts';
+import { TOOL_CATALOG } from '../shared/tools/catalog.ts';
 
 const contactSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -1148,6 +1149,10 @@ export async function handlePublicRequest(
       '/products',
       '/platforms',
       '/education',
+      '/tools',
+      '/tools/guides',
+      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}`),
+      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}/guide`),
       '/trader-protection',
       '/glossary',
       '/faq',

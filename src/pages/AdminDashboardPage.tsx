@@ -4,6 +4,7 @@ import { BrokerLogo } from '../components/BrokerLogo';
 import {
   AlertOctagon,
   BookOpen,
+  Briefcase,
   Building2,
   CheckCircle2,
   Database,
@@ -22,12 +23,14 @@ import {
 } from 'lucide-react';
 import { apiGet, apiSend, asArray, statusColorClass } from '../lib/api';
 import { usePageMeta, useYmg, type AdminUserSession } from '../context/YmgContext';
+import { PartnershipManagementPanel } from '../components/admin/PartnershipManagementPanel';
 
 type AdminTab =
   | 'overview'
   | 'brokers'
   | 'jurisdictions'
   | 'evidence'
+  | 'partnerships'
   | 'commercial'
   | 'reports'
   | 'education'
@@ -538,6 +541,7 @@ export function AdminDashboardPage() {
     { id: 'brokers', label: 'Brokers & Entities', icon: Building2 },
     { id: 'jurisdictions', label: 'Jurisdictions', icon: Globe },
     { id: 'evidence', label: 'Evidence Queue', icon: FileCheck2 },
+    { id: 'partnerships', label: 'Partnerships & Affiliates', icon: Briefcase, roles: ['super_admin', 'commercial', 'compliance', 'researcher'] },
     { id: 'commercial', label: 'Commercial & 8-Level Controls', icon: Power, roles: ['super_admin', 'compliance', 'commercial'] },
     { id: 'reports', label: 'Commercial Reports', icon: TrendingUp, roles: ['super_admin', 'compliance', 'commercial'] },
     { id: 'education', label: 'Education CMS', icon: BookOpen },
@@ -2071,6 +2075,14 @@ export function AdminDashboardPage() {
                 </div>
               )}
             </div>
+          )}
+
+          {activeTab === 'partnerships' && (
+            <PartnershipManagementPanel
+              adminToken={adminToken}
+              adminRole={adminUser.role}
+              onNotify={(type, text) => setBanner({ type, text })}
+            />
           )}
         </section>
       </div>

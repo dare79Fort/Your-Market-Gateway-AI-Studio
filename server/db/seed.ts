@@ -6,6 +6,7 @@ import {
   EVIDENCE_REVIEW_DATE,
 } from './seedJurisdictions.ts';
 import { SEED_CORPORATE_GROUPS, SEED_BROKERS } from './seedBrokers.ts';
+import { seedPartnershipsIfEmpty } from './seedPartnerships.ts';
 import {
   SEED_CORPORATE_GROUPS_BATCH1,
   SEED_BROKERS_BATCH1,
@@ -562,4 +563,7 @@ export function seedDatabaseIfEmpty(db: Database.Database): void {
   });
 
   runSeed();
+
+  // 11. Phase 4A Global Affiliate Intelligence & Partnership Management (additive, idempotent)
+  seedPartnershipsIfEmpty(db);
 }

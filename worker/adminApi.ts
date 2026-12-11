@@ -15,6 +15,10 @@ import {
 } from './crypto.ts';
 import { evaluateReferralLinkById } from './commercialEngine.ts';
 import { escapeCsvCell, jsonResponse, readJsonBody, slugify, textResponse } from './http.ts';
+import {
+  ensureBrokerQueuedForAffiliateResearchAsync,
+  handlePartnershipAdminRequest,
+} from './partnershipApi.ts';
 
 const NO_STORE = { 'Cache-Control': 'no-store, private' };
 
@@ -418,6 +422,11 @@ export async function handleAdminRequest(
     return adminJson({ user: admin });
   }
 
+  // --- PHASE 4A GLOBAL AFFILIATE INTELLIGENCE & PARTNERSHIP MANAGEMENT ---
+  if (pathname.startsWith('/api/admin/partnerships')) {
+    return await handlePartnershipAdminRequest(request, url, db, admin);
+  }
+
   // --- OVERVIEW ---
   if (method === 'GET' && pathname === '/api/admin/overview') {
     const today = new Date().toISOString().slice(0, 10);
@@ -529,6 +538,13 @@ export async function handleAdminRequest(
       parsed.data.admission_status,
       parsed.data.publication_status,
       parsed.data.info_limitations
+    );
+    await ensureBrokerQueuedForAffiliateResearchAsync(
+      db,
+      info.lastInsertRowid,
+      parsed.data.name,
+      admin.email,
+      admin.role
     );
     await recordAuditLog(db, admin, 'CREATE_BROKER', 'brokers', info.lastInsertRowid, {
       name: parsed.data.name,

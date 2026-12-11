@@ -123,6 +123,7 @@ export function BrokerProfilePage() {
             {referral?.commercialEligible && referral.referralCode ? (
               <a
                 href={`/api/referrals/go/${encodeURIComponent(referral.referralCode)}`}
+                target="_blank"
                 rel="noopener noreferrer sponsored"
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#365B78] hover:bg-[#26435A] rounded-lg whitespace-nowrap transition-colors"
               >

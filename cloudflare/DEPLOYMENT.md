@@ -64,3 +64,24 @@ npx wrangler secret put YMG_ADMIN_BOOTSTRAP_SECRET
    ```bash
    npx wrangler secret delete YMG_ADMIN_BOOTSTRAP_SECRET
    ```
+
+---
+
+## Step 5: Phase 4A Additive D1 Migration (Upgrading an Existing Live Database)
+When upgrading an already-populated Phase 3C.1 Cloudflare D1 database to Phase 4A (**Global Affiliate Intelligence & Partnership Management**):
+
+1. **Export a remote backup first** (recommended before any production schema update):
+   ```bash
+   npx wrangler d1 export your-market-gateway-db --remote --output=ymg-prod-pre-phase4a.sql
+   ```
+2. **Apply only the additive Phase 4A migration file** (safe & idempotent; never drops or modifies existing tables, admin accounts, sessions, audit logs, or commercial switches):
+   ```bash
+   npx wrangler d1 execute your-market-gateway-db --remote --file=cloudflare/d1/0003_phase4a_partnerships.sql
+   ```
+3. **Verify baseline preservation + Phase 4A counts:**
+   ```bash
+   npx wrangler d1 execute your-market-gateway-db --remote --command="SELECT (SELECT COUNT(*) FROM brokers WHERE publication_status='published') AS published_brokers, (SELECT COUNT(*) FROM broker_affiliate_intelligence) AS affiliate_intel, (SELECT COUNT(*) FROM broker_partnerships) AS partnerships, (SELECT COUNT(*) FROM affiliate_networks) AS networks, (SELECT is_enabled FROM activation_controls WHERE scope_type='global' AND scope_key='platform') AS global_commercial;"
+   ```
+   Expected result: `95` published brokers, `95` affiliate intelligence records, `3` owner-supplied existing partnerships, `6` affiliate networks, `global_commercial: 0`.
+4. **Rollback:** If required, redeploy the previous Git commit (`Phase 3C.1`). Because Phase 4A adds only isolated tables and does not modify existing Phase 3C.1 tables or columns, rolling back the Worker code restores exact Phase 3C.1 behaviour without data loss.
+

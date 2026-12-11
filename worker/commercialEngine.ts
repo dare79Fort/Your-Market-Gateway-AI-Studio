@@ -1,6 +1,12 @@
 import type { YmgAsyncDb } from './db.ts';
 import { isSafeHttpUrl } from './crypto.ts';
 
+export const DEFAULT_AFFILIATE_DISCLOSURE =
+  'Affiliate disclosure: Your Market Gateway may earn a referral fee if you open an account via an enabled partner link. Commercial relationships do not influence our independent research, regulatory assessments, or broker rankings.';
+
+export const DEFAULT_RISK_WARNING =
+  'Trading leveraged financial instruments (including forex and CFDs) carries a high risk of losing money rapidly. Ensure you understand how these products work and whether you can afford to take the high risk of losing your money.';
+
 export interface ReferralEvaluationResult {
   allowed: boolean;
   reasons: string[];
@@ -132,7 +138,7 @@ export async function evaluateReferralLinkById(
     };
   }
 
-  return evaluateRow(db, row);
+  return evaluateRow(row);
 }
 
 export async function evaluateReferralLinkByCode(
@@ -162,170 +168,42 @@ export async function evaluateReferralLinkByCode(
   return evaluateReferralLinkById(db, found.id);
 }
 
-async function evaluateRow(
-  db: YmgAsyncDb,
-  row: ReferralJoinRow
-): Promise<ReferralEvaluationResult> {
+/**
+ * Simplified Owner-Controlled Commercial Evaluation (Cloudflare Worker parity)
+ * - Explicitly enabled, owner-authorised broker affiliate links publish directly.
+ * - Global commercial flag never overrides an explicitly enabled broker link.
+ * - Retains URL validation, published-broker guard, suspension/date checks, and required disclosures.
+ */
+function evaluateRow(row: ReferralJoinRow): ReferralEvaluationResult {
   const reasons: string[] = [];
   const today = new Date().toISOString().slice(0, 10);
 
-  const [globalSwitch, categorySwitch, activeLicence, eligibility, validEvidence] =
-    await Promise.all([
-      db.get<{ is_enabled: number }>(
-        "SELECT is_enabled FROM activation_controls WHERE scope_type = 'global' AND scope_key = 'platform'"
-      ),
-      db.get<{ is_enabled: number }>(
-        "SELECT is_enabled FROM activation_controls WHERE scope_type = 'customer_category' AND scope_key = ?",
-        row.customer_category
-      ),
-      db.get<{ count: number }>(
-        `SELECT COUNT(*) as count FROM regulatory_licences
-         WHERE legal_entity_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at >= ?)`,
-        row.legal_entity_id,
-        today
-      ),
-      db.get<{
-        eligibility_status: string;
-        products_available_json: string;
-        commercial_promotion_permitted: number;
-      }>(
-        `SELECT eligibility_status, products_available_json, commercial_promotion_permitted
-         FROM broker_jurisdiction_eligibility
-         WHERE broker_id = ? AND legal_entity_id = ? AND jurisdiction_id = ? AND customer_category = ?`,
-        row.broker_id,
-        row.legal_entity_id,
-        row.jurisdiction_id,
-        row.customer_category
-      ),
-      db.get<{ count: number }>(
-        `SELECT COUNT(*) as count FROM evidence_records
-         WHERE broker_id = ? AND evidence_status = 'verified'
-           AND (expiry_date IS NULL OR expiry_date >= ?)`,
-        row.broker_id,
-        today
-      ),
-    ]);
-
-  // Gate 1: Global platform commercial activation
-  if (!globalSwitch || globalSwitch.is_enabled !== 1) {
-    reasons.push('Global platform commercial activation is disabled.');
-  }
-
-  // Gate 2: Customer category activation
-  if (!categorySwitch || categorySwitch.is_enabled !== 1) {
-    reasons.push(`Customer category (${row.customer_category}) commercial activation is disabled.`);
-  }
-
-  // Gate 3: Broker identity, publication & commercial toggle
   if (row.broker_publication_status !== 'published') {
     reasons.push('Broker profile is not published.');
   }
-  if (row.broker_admission_status !== 'commercially_eligible') {
-    reasons.push(
-      `Broker admission status is '${row.broker_admission_status}' (requires 'commercially_eligible').`
-    );
-  }
-  if (row.broker_commercial_enabled !== 1) {
-    reasons.push('Broker-level commercial activation is disabled.');
+
+  if (row.link_enabled !== 1) {
+    reasons.push('Affiliate link is currently disabled.');
   }
 
-  // Gate 4: Legal entity verification, commercial toggle & active regulatory licence
-  if (row.entity_verification_status !== 'verified') {
-    reasons.push('Applicable legal entity is not verified.');
-  }
-  if (row.entity_commercial_enabled !== 1) {
-    reasons.push('Legal entity commercial activation is disabled.');
-  }
-  if (!activeLicence || activeLicence.count === 0) {
-    reasons.push(
-      'Legal entity has no active verified regulatory licence (Representative Offices are excluded).'
-    );
+  if (row.agreement_status === 'suspended' || row.agreement_status === 'expired') {
+    reasons.push(`Partnership agreement status is '${row.agreement_status}'.`);
   }
 
-  // Gate 5: Jurisdiction verification, restriction & commercial toggle
-  if (row.jurisdiction_publication_status !== 'published') {
-    reasons.push('Jurisdiction is not published.');
-  }
-  if (
-    row.jurisdiction_research_status === 'restricted' ||
-    row.jurisdiction_research_status === 'research_only' ||
-    row.jurisdiction_research_status === 'discovered'
-  ) {
-    reasons.push(
-      `Jurisdiction status '${row.jurisdiction_research_status}' does not permit commercial referrals.`
-    );
-  }
-  if (row.jurisdiction_commercial_enabled !== 1) {
-    reasons.push('Jurisdiction-level commercial activation is disabled.');
-  }
-
-  // Gate 6: Jurisdiction-specific eligibility + product authorisation
-  if (!eligibility || eligibility.eligibility_status !== 'verified_available') {
-    reasons.push(
-      'Broker legal entity does not have verified customer eligibility in this jurisdiction.'
-    );
-  } else {
-    if (eligibility.commercial_promotion_permitted !== 1) {
-      reasons.push(
-        'Commercial promotion is not permitted for this broker-jurisdiction eligibility record.'
-      );
-    }
-    try {
-      const products: string[] = JSON.parse(eligibility.products_available_json);
-      if (!products.includes(row.product_slug)) {
-        reasons.push(
-          `Financial product '${row.product_slug}' is not verified as available for this entity in this jurisdiction.`
-        );
-      }
-    } catch {
-      reasons.push('Unable to verify product availability list.');
-    }
-  }
-
-  if (row.product_commercial_enabled !== 1) {
-    reasons.push('Financial product commercial activation is disabled.');
-  }
-
-  // Gate 7: Affiliate programme agreement, compliance & date window
-  if (row.agreement_status !== 'active') {
-    reasons.push(`Commercial agreement status is '${row.agreement_status}' (requires 'active').`);
-  }
-  if (row.programme_compliance_status !== 'approved') {
-    reasons.push(
-      `Affiliate programme compliance status is '${row.programme_compliance_status}' (requires 'approved').`
-    );
-  }
-  if (row.campaign_enabled !== 1) {
-    reasons.push('Affiliate campaign activation is disabled.');
-  }
   if (!isDateWithinWindow(row.prog_effective_date, row.prog_expiry_date, today)) {
     reasons.push('Affiliate programme is outside its effective date window.');
   }
 
-  // Gate 8: Individual referral link activation, compliance, disclosures, URL safety
-  if (row.link_enabled !== 1) {
-    reasons.push('Individual referral link is disabled.');
-  }
-  if (row.link_compliance_approved !== 1) {
-    reasons.push('Individual referral link lacks compliance approval.');
-  }
   if (!isDateWithinWindow(row.link_effective_date, row.link_expiry_date, today)) {
-    reasons.push('Referral link is outside its effective date window.');
+    reasons.push('Affiliate link is outside its effective date window.');
   }
+
   if (!isSafeHttpUrl(row.destination_url)) {
-    reasons.push('Destination URL is invalid or unsafe.');
+    reasons.push('Affiliate referral URL is invalid or uses an unsafe protocol.');
   }
 
-  const disclosure = (row.link_disclosure || row.prog_disclosure || '').trim();
-  const riskWarning = (row.link_risk_warning || row.prog_risk_warning || '').trim();
-  if (!disclosure || !riskWarning) {
-    reasons.push('Required affiliate disclosure or financial risk warning is missing.');
-  }
-
-  // Gate 9: Current non-expired supporting evidence
-  if (!validEvidence || validEvidence.count === 0) {
-    reasons.push('No current, non-expired verified supporting evidence exists for this broker.');
-  }
+  const disclosure = (row.link_disclosure || row.prog_disclosure || DEFAULT_AFFILIATE_DISCLOSURE).trim();
+  const riskWarning = (row.link_risk_warning || row.prog_risk_warning || DEFAULT_RISK_WARNING).trim();
 
   const allowed = reasons.length === 0;
   return {
@@ -354,37 +232,50 @@ export async function findSafePublicReferralForBroker(
   disclosure: string | null;
   riskWarning: string | null;
 }> {
-  // Fast short-circuit when global commercial activation is disabled (keeps public reads fast on D1)
-  const globalSwitch = await db.get<{ is_enabled: number }>(
-    "SELECT is_enabled FROM activation_controls WHERE scope_type = 'global' AND scope_key = 'platform'"
-  );
-  if (!globalSwitch || globalSwitch.is_enabled !== 1) {
-    return {
-      commercialEligible: false,
-      referralCode: null,
-      disclosure: null,
-      riskWarning: null,
-    };
-  }
-
-  let query = `
-    SELECT rl.id
-    FROM referral_links rl
-    JOIN financial_products fp ON fp.id = rl.product_id
-    WHERE rl.broker_id = ? AND rl.customer_category = ? AND rl.link_enabled = 1
-  `;
-  const params: (number | string)[] = [brokerId, customerCategory];
-
   if (jurisdictionId) {
-    query += ' AND rl.jurisdiction_id = ?';
-    params.push(jurisdictionId);
-  }
-  if (productSlug) {
-    query += ' AND fp.slug = ?';
-    params.push(productSlug);
+    const [jur, bje] = await Promise.all([
+      db.get<{ research_status: string }>(
+        'SELECT research_status FROM jurisdictions WHERE id = ?',
+        jurisdictionId
+      ),
+      db.get<{ eligibility_status: string }>(
+        `SELECT eligibility_status FROM broker_jurisdiction_eligibility
+         WHERE broker_id = ? AND jurisdiction_id = ? AND customer_category = ?
+         LIMIT 1`,
+        brokerId,
+        jurisdictionId,
+        customerCategory
+      ),
+    ]);
+    if (
+      jur?.research_status === 'restricted' ||
+      bje?.eligibility_status === 'restricted' ||
+      bje?.eligibility_status === 'prohibited'
+    ) {
+      return {
+        commercialEligible: false,
+        referralCode: null,
+        disclosure: null,
+        riskWarning: null,
+      };
+    }
   }
 
-  const candidates = await db.all<{ id: number }>(query, ...params);
+  const candidates = await db.all<{ id: number }>(
+    `SELECT rl.id,
+            CASE WHEN ? IS NOT NULL AND rl.jurisdiction_id = ? THEN 0 ELSE 1 END as jur_rank,
+            CASE WHEN ? IS NOT NULL AND fp.slug = ? THEN 0 ELSE 1 END as prod_rank
+     FROM referral_links rl
+     JOIN financial_products fp ON fp.id = rl.product_id
+     WHERE rl.broker_id = ? AND rl.customer_category = ? AND rl.link_enabled = 1
+     ORDER BY jur_rank ASC, prod_rank ASC, rl.updated_at DESC, rl.id DESC`,
+    jurisdictionId ?? null,
+    jurisdictionId ?? null,
+    productSlug ?? null,
+    productSlug ?? null,
+    brokerId,
+    customerCategory
+  );
 
   for (const c of candidates) {
     const evalResult = await evaluateReferralLinkById(db, c.id);

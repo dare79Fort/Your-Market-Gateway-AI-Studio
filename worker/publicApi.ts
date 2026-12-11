@@ -283,18 +283,18 @@ export async function handlePublicRequest(
         'SELECT * FROM faqs WHERE jurisdiction_id = ? OR jurisdiction_id IS NULL ORDER BY display_order ASC LIMIT 6',
         jId
       ),
-      db.get<{ is_enabled: number }>(
-        "SELECT is_enabled FROM activation_controls WHERE scope_type = 'global' AND scope_key = 'platform'"
+      db.all<{ broker_id: number }>(
+        'SELECT DISTINCT broker_id FROM referral_links WHERE link_enabled = 1'
       ),
     ]);
 
-    const globalActive = globalSwitch?.is_enabled === 1;
+    const enabledBrokerIds = new Set((globalSwitch as any[]).map((r: { broker_id: number }) => r.broker_id));
     const eligibleBrokers = await Promise.all(
       brokersRaw.map(async (row) => ({
         ...row,
         isLocallyRegulated: row.entity_home_jurisdiction_id === jId,
         products_available: parseJsonArray(row.products_available_json),
-        referral: globalActive
+        referral: enabledBrokerIds.has(row.broker_id)
           ? await findSafePublicReferralForBroker(db, row.broker_id, jId)
           : { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null },
       }))
@@ -468,8 +468,8 @@ export async function handlePublicRequest(
               `%"${product}"%`
             )
           : Promise.resolve([]),
-        db.get<{ is_enabled: number }>(
-          "SELECT is_enabled FROM activation_controls WHERE scope_type = 'global' AND scope_key = 'platform'"
+        db.all<{ broker_id: number }>(
+          'SELECT DISTINCT broker_id FROM referral_links WHERE link_enabled = 1'
         ),
       ]);
 
@@ -495,7 +495,7 @@ export async function handlePublicRequest(
     }
 
     const productBrokerIds = new Set(productBrokerRows.map((r) => r.broker_id));
-    const globalCommercialActive = globalSwitch?.is_enabled === 1;
+    const enabledReferralBrokerIds = new Set((globalSwitch as any[]).map((r: { broker_id: number }) => r.broker_id));
 
     let enriched = await Promise.all(
       rawBrokers.map(async (b) => {
@@ -570,7 +570,7 @@ export async function handlePublicRequest(
           matchReasons.push('Supports matching trading platform');
         }
 
-        const referral = globalCommercialActive
+        const referral = enabledReferralBrokerIds.has(b.id)
           ? await findSafePublicReferralForBroker(
               db,
               b.id,

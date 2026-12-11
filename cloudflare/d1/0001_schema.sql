@@ -1,4 +1,4 @@
--- Your Market Gateway — Cloudflare D1 Schema
+-- Your Market Gateway — Cloudflare D1 Schema (Full Baseline + Phase 4A)
 -- Generated automatically from server/db/schema.ts (do not include BEGIN/COMMIT for D1 --file)
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -402,6 +402,281 @@ CREATE TABLE IF NOT EXISTS contact_submissions (
           created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
 
+CREATE TABLE IF NOT EXISTS affiliate_networks (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          slug TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          network_type TEXT NOT NULL DEFAULT 'shared_network'
+            CHECK (network_type IN ('shared_network','tracking_platform','group_hub')),
+          official_website TEXT NOT NULL DEFAULT '',
+          publisher_registration_url TEXT NOT NULL DEFAULT '',
+          individual_eligibility TEXT NOT NULL DEFAULT 'direct_confirmation_required'
+            CHECK (individual_eligibility IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          corporate_eligibility TEXT NOT NULL DEFAULT 'direct_confirmation_required'
+            CHECK (corporate_eligibility IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          uk_publisher_eligibility TEXT NOT NULL DEFAULT 'direct_confirmation_required'
+            CHECK (uk_publisher_eligibility IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          network_approval_requirements TEXT NOT NULL DEFAULT '',
+          broker_approval_requirements TEXT NOT NULL DEFAULT '',
+          commission_payment_arrangements TEXT NOT NULL DEFAULT '',
+          network_fees TEXT NOT NULL DEFAULT '',
+          financial_marketing_restrictions TEXT NOT NULL DEFAULT '',
+          geographic_restrictions TEXT NOT NULL DEFAULT '',
+          tracking_reporting_capabilities TEXT NOT NULL DEFAULT '',
+          comparative_assessment TEXT NOT NULL DEFAULT '',
+          evidence_urls_json TEXT NOT NULL DEFAULT '[]',
+          verification_status TEXT NOT NULL DEFAULT 'partial_official'
+            CHECK (verification_status IN ('verified_official','partial_official','owner_supplied','direct_confirmation_required','unverified','stale')),
+          last_researched_at TEXT,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+CREATE TABLE IF NOT EXISTS partner_profiles (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          slug TEXT NOT NULL UNIQUE,
+          profile_type TEXT NOT NULL CHECK (profile_type IN ('individual','corporate')),
+          is_preferred INTEGER NOT NULL DEFAULT 0,
+          profile_name TEXT NOT NULL,
+          legal_entity_name TEXT NOT NULL DEFAULT '',
+          company_registration_number TEXT NOT NULL DEFAULT '',
+          country_of_incorporation_or_residence TEXT NOT NULL DEFAULT '',
+          registered_address TEXT NOT NULL DEFAULT '',
+          authorised_representative TEXT NOT NULL DEFAULT '',
+          business_email TEXT NOT NULL DEFAULT '',
+          business_phone TEXT NOT NULL DEFAULT '',
+          primary_website TEXT NOT NULL DEFAULT '',
+          business_activities TEXT NOT NULL DEFAULT '',
+          professional_background TEXT NOT NULL DEFAULT '',
+          trading_education_experience TEXT NOT NULL DEFAULT '',
+          affiliate_marketing_experience TEXT NOT NULL DEFAULT '',
+          marketing_strategy TEXT NOT NULL DEFAULT '',
+          audience_characteristics TEXT NOT NULL DEFAULT '',
+          intended_promotional_activities TEXT NOT NULL DEFAULT '',
+          website_ownership_statement TEXT NOT NULL DEFAULT '',
+          completeness_notes TEXT NOT NULL DEFAULT '',
+          missing_fields_json TEXT NOT NULL DEFAULT '[]',
+          last_verified_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+CREATE TABLE IF NOT EXISTS marketing_channels (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          slug TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          channel_type TEXT NOT NULL DEFAULT 'website'
+            CHECK (channel_type IN ('website','education_brand','youtube','telegram','editorial_content','seo_organic','other')),
+          official_url TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          audience_size_verified TEXT NOT NULL DEFAULT 'Unverified — awaiting owner analytics confirmation',
+          audience_geography_verified TEXT NOT NULL DEFAULT 'Unverified — awaiting owner analytics confirmation',
+          content_categories_json TEXT NOT NULL DEFAULT '[]',
+          traffic_acquisition_methods TEXT NOT NULL DEFAULT '',
+          intended_promotional_activities TEXT NOT NULL DEFAULT '',
+          analytics_verified INTEGER NOT NULL DEFAULT 0,
+          is_approved_for_applications INTEGER NOT NULL DEFAULT 1,
+          last_verified_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+CREATE TABLE IF NOT EXISTS broker_affiliate_intelligence (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          broker_id INTEGER NOT NULL UNIQUE REFERENCES brokers(id) ON DELETE CASCADE,
+          has_affiliate_programme TEXT NOT NULL DEFAULT 'research_pending'
+            CHECK (has_affiliate_programme IN ('confirmed','likely_restricted','confirmed_unavailable','direct_confirmation_required','research_pending')),
+          programme_name TEXT NOT NULL DEFAULT '',
+          programme_operator TEXT NOT NULL DEFAULT '',
+          contracting_legal_entity_id INTEGER REFERENCES legal_entities(id) ON DELETE SET NULL,
+          contracting_entity_name TEXT NOT NULL DEFAULT '',
+          affiliate_registration_url TEXT NOT NULL DEFAULT '',
+          partner_portal_url TEXT NOT NULL DEFAULT '',
+          ib_programme_url TEXT NOT NULL DEFAULT '',
+          corporate_application_url TEXT NOT NULL DEFAULT '',
+          individual_application_url TEXT NOT NULL DEFAULT '',
+          contact_email TEXT NOT NULL DEFAULT '',
+          partnership_department_contact TEXT NOT NULL DEFAULT '',
+          affiliate_network_id INTEGER REFERENCES affiliate_networks(id) ON DELETE SET NULL,
+          tracking_platform_name TEXT NOT NULL DEFAULT '',
+          partner_countries_accepted TEXT NOT NULL DEFAULT 'Direct confirmation required',
+          referred_client_countries_accepted TEXT NOT NULL DEFAULT 'Varies by broker legal entity and regional regulation',
+          supported_products_json TEXT NOT NULL DEFAULT '[]',
+          accepted_marketing_channels_json TEXT NOT NULL DEFAULT '[]',
+          website_publisher_requirements TEXT NOT NULL DEFAULT 'Direct confirmation required',
+          min_traffic_requirements TEXT NOT NULL DEFAULT 'Not publicly specified — direct confirmation required',
+          onboarding_procedure TEXT NOT NULL DEFAULT '',
+          estimated_approval_time TEXT NOT NULL DEFAULT 'Not publicly documented',
+          required_verification_documents_json TEXT NOT NULL DEFAULT '[]',
+          commercial_models_json TEXT NOT NULL DEFAULT '["unconfirmed"]',
+          commission_currency TEXT NOT NULL DEFAULT 'USD',
+          advertised_commission_summary TEXT NOT NULL DEFAULT 'Not publicly disclosed — direct confirmation required',
+          qualifying_deposit_requirement TEXT NOT NULL DEFAULT 'Not publicly disclosed',
+          qualifying_trading_requirement TEXT NOT NULL DEFAULT 'Not publicly disclosed',
+          qualified_client_definition TEXT NOT NULL DEFAULT 'Not publicly disclosed',
+          payment_methods_json TEXT NOT NULL DEFAULT '[]',
+          payment_frequency TEXT NOT NULL DEFAULT 'Not publicly disclosed',
+          min_payout_threshold TEXT NOT NULL DEFAULT 'Not publicly disclosed',
+          clawback_reversal_conditions TEXT NOT NULL DEFAULT 'Subject to official partner terms — direct review required',
+          negative_carryover_policy TEXT NOT NULL DEFAULT 'Not publicly disclosed',
+          country_commission_differences TEXT NOT NULL DEFAULT 'Varies by referred client jurisdiction and regulatory tier',
+          product_commission_differences TEXT NOT NULL DEFAULT 'Varies by instrument class and account type',
+          promotional_restrictions TEXT NOT NULL DEFAULT '',
+          financial_promotion_compliance_flag INTEGER NOT NULL DEFAULT 1,
+          terms_url TEXT NOT NULL DEFAULT '',
+          individual_eligibility_status TEXT NOT NULL DEFAULT 'research_pending'
+            CHECK (individual_eligibility_status IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          individual_uk_accepted TEXT NOT NULL DEFAULT 'direct_confirmation_required'
+            CHECK (individual_uk_accepted IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          individual_requirements_json TEXT NOT NULL DEFAULT '{}',
+          corporate_eligibility_status TEXT NOT NULL DEFAULT 'research_pending'
+            CHECK (corporate_eligibility_status IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          corporate_uk_accepted TEXT NOT NULL DEFAULT 'direct_confirmation_required'
+            CHECK (corporate_uk_accepted IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          topquest_eligibility_assessment TEXT NOT NULL DEFAULT 'direct_confirmation_required'
+            CHECK (topquest_eligibility_assessment IN ('confirmed_accepted','accepted_with_conditions','confirmed_unavailable','restricted','direct_confirmation_required','research_pending')),
+          corporate_requirements_json TEXT NOT NULL DEFAULT '{}',
+          partnership_flexibility_json TEXT NOT NULL DEFAULT '{}',
+          preferred_applicant_type TEXT NOT NULL DEFAULT 'corporate'
+            CHECK (preferred_applicant_type IN ('corporate','individual','review_existing','undecided','not_applicable')),
+          preferred_applicant_reasoning TEXT NOT NULL DEFAULT '',
+          lifecycle_state TEXT NOT NULL DEFAULT 'programme_research_pending'
+            CHECK (lifecycle_state IN (
+              'programme_research_pending','programme_discovered','eligibility_research_in_progress',
+              'direct_confirmation_required','existing_partnership_identified','application_eligibility_established',
+              'application_preparation_pending','application_prepared','owner_review_required',
+              'application_submitted','email_verification_required','identity_verification_required',
+              'corporate_verification_required','awaiting_broker_approval','commercial_terms_under_review',
+              'partnership_approved','referral_links_received','referral_links_verified',
+              'compliance_review_required','commercial_activation_eligible','commercial_activation_authorised',
+              'partnership_active','partnership_suspended','application_rejected',
+              'partnership_terminated','programme_unavailable','not_currently_pursuing'
+            )),
+          priority_score INTEGER NOT NULL DEFAULT 30,
+          priority_tier TEXT NOT NULL DEFAULT 'medium'
+            CHECK (priority_tier IN ('quick_win','high','medium','low','deferred','not_applicable')),
+          priority_override TEXT
+            CHECK (priority_override IS NULL OR priority_override IN ('quick_win','high','medium','low','deferred','not_applicable')),
+          priority_explanation TEXT NOT NULL DEFAULT '',
+          recommended_next_action TEXT NOT NULL DEFAULT '',
+          follow_up_date TEXT,
+          automation_readiness_json TEXT NOT NULL DEFAULT '{}',
+          evidence_urls_json TEXT NOT NULL DEFAULT '[]',
+          verification_status TEXT NOT NULL DEFAULT 'unverified'
+            CHECK (verification_status IN ('verified_official','partial_official','owner_supplied','direct_confirmation_required','unverified','stale')),
+          research_confidence TEXT NOT NULL DEFAULT 'pending'
+            CHECK (research_confidence IN ('high','medium','low','pending')),
+          research_limitations TEXT NOT NULL DEFAULT '',
+          last_researched_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+CREATE TABLE IF NOT EXISTS broker_partnerships (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          broker_id INTEGER NOT NULL REFERENCES brokers(id) ON DELETE CASCADE,
+          intelligence_id INTEGER REFERENCES broker_affiliate_intelligence(id) ON DELETE SET NULL,
+          legal_entity_id INTEGER REFERENCES legal_entities(id) ON DELETE SET NULL,
+          affiliate_network_id INTEGER REFERENCES affiliate_networks(id) ON DELETE SET NULL,
+          partner_profile_id INTEGER REFERENCES partner_profiles(id) ON DELETE SET NULL,
+          existing_affiliate_programme_id INTEGER REFERENCES affiliate_programmes(id) ON DELETE SET NULL,
+          relationship_name TEXT NOT NULL,
+          programme_operator TEXT NOT NULL DEFAULT '',
+          contracting_counterparty TEXT NOT NULL DEFAULT '',
+          applicant_type TEXT NOT NULL CHECK (applicant_type IN ('individual','corporate')),
+          applicant_identity TEXT NOT NULL DEFAULT '',
+          provenance TEXT NOT NULL DEFAULT 'ymg_application'
+            CHECK (provenance IN ('owner_supplied','ymg_application','verified_official','network_registration')),
+          is_existing_relationship INTEGER NOT NULL DEFAULT 0,
+          external_affiliate_id TEXT NOT NULL DEFAULT '',
+          approved_channels_json TEXT NOT NULL DEFAULT '[]',
+          permitted_jurisdictions_json TEXT NOT NULL DEFAULT '[]',
+          permitted_products_json TEXT NOT NULL DEFAULT '[]',
+          lifecycle_state TEXT NOT NULL DEFAULT 'application_preparation_pending'
+            CHECK (lifecycle_state IN (
+              'programme_research_pending','programme_discovered','eligibility_research_in_progress',
+              'direct_confirmation_required','existing_partnership_identified','application_eligibility_established',
+              'application_preparation_pending','application_prepared','owner_review_required',
+              'application_submitted','email_verification_required','identity_verification_required',
+              'corporate_verification_required','awaiting_broker_approval','commercial_terms_under_review',
+              'partnership_approved','referral_links_received','referral_links_verified',
+              'compliance_review_required','commercial_activation_eligible','commercial_activation_authorised',
+              'partnership_active','partnership_suspended','application_rejected',
+              'partnership_terminated','programme_unavailable','not_currently_pursuing'
+            )),
+          commercial_model TEXT NOT NULL DEFAULT 'unconfirmed'
+            CHECK (commercial_model IN ('cpa','revenue_share','ib_rebates','hybrid','sub_affiliate','fixed_fee','other','unconfirmed')),
+          negotiated_terms_summary TEXT NOT NULL DEFAULT '',
+          agreement_effective_date TEXT,
+          agreement_expiry_date TEXT,
+          termination_provisions TEXT NOT NULL DEFAULT '',
+          referral_link_verified INTEGER NOT NULL DEFAULT 0,
+          compliance_review_status TEXT NOT NULL DEFAULT 'not_started'
+            CHECK (compliance_review_status IN ('not_started','pending','legal_review_flagged','approved','rejected')),
+          owner_activation_authorised INTEGER NOT NULL DEFAULT 0,
+          commercial_activation_eligible INTEGER NOT NULL DEFAULT 0,
+          duplicate_guard_key TEXT NOT NULL DEFAULT '',
+          follow_up_date TEXT,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+CREATE TABLE IF NOT EXISTS partnership_evidence (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          broker_id INTEGER REFERENCES brokers(id) ON DELETE CASCADE,
+          intelligence_id INTEGER REFERENCES broker_affiliate_intelligence(id) ON DELETE CASCADE,
+          partnership_id INTEGER REFERENCES broker_partnerships(id) ON DELETE CASCADE,
+          affiliate_network_id INTEGER REFERENCES affiliate_networks(id) ON DELETE CASCADE,
+          source_type TEXT NOT NULL DEFAULT 'official_affiliate_page'
+            CHECK (source_type IN ('official_broker_website','official_affiliate_page','official_partner_portal','official_terms','official_network_page','regulatory_authority','owner_supplied','secondary_lead')),
+          source_url TEXT NOT NULL,
+          source_title TEXT NOT NULL DEFAULT '',
+          verified_fact TEXT NOT NULL,
+          confidence TEXT NOT NULL DEFAULT 'medium' CHECK (confidence IN ('high','medium','low')),
+          verification_date TEXT NOT NULL,
+          review_due_date TEXT,
+          status TEXT NOT NULL DEFAULT 'verified'
+            CHECK (status IN ('verified','owner_supplied_unverified','secondary_lead','stale','conflicting')),
+          notes TEXT NOT NULL DEFAULT '',
+          recorded_by TEXT NOT NULL DEFAULT 'ymg-phase4a-research',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+CREATE TABLE IF NOT EXISTS partnership_lifecycle_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          broker_id INTEGER NOT NULL REFERENCES brokers(id) ON DELETE CASCADE,
+          intelligence_id INTEGER REFERENCES broker_affiliate_intelligence(id) ON DELETE CASCADE,
+          partnership_id INTEGER REFERENCES broker_partnerships(id) ON DELETE CASCADE,
+          from_state TEXT NOT NULL DEFAULT '',
+          to_state TEXT NOT NULL,
+          action_type TEXT NOT NULL DEFAULT 'state_transition',
+          actor_email TEXT NOT NULL,
+          actor_role TEXT NOT NULL,
+          owner_confirmed INTEGER NOT NULL DEFAULT 0,
+          evidence_reference TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+CREATE TABLE IF NOT EXISTS partnership_research_tasks (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          broker_id INTEGER NOT NULL REFERENCES brokers(id) ON DELETE CASCADE,
+          task_type TEXT NOT NULL DEFAULT 'incomplete_research'
+            CHECK (task_type IN ('new_broker_discovery','incomplete_research','stale_evidence','direct_confirmation','existing_relationship_audit','programme_change_check','owner_reverification')),
+          status TEXT NOT NULL DEFAULT 'open'
+            CHECK (status IN ('open','in_progress','blocked_external','completed','dismissed')),
+          priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('high','medium','low')),
+          summary TEXT NOT NULL,
+          next_step TEXT NOT NULL DEFAULT '',
+          due_date TEXT,
+          assigned_to TEXT NOT NULL DEFAULT '',
+          completed_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
 CREATE INDEX IF NOT EXISTS idx_jurisdictions_continent ON jurisdictions(continent);
 
 CREATE INDEX IF NOT EXISTS idx_jurisdictions_status ON jurisdictions(publication_status, research_status);
@@ -433,3 +708,21 @@ CREATE INDEX IF NOT EXISTS idx_referrals_lookup ON referral_links(broker_id, jur
 CREATE INDEX IF NOT EXISTS idx_sessions_hash ON admin_sessions(token_hash);
 
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_bai_broker ON broker_affiliate_intelligence(broker_id);
+
+CREATE INDEX IF NOT EXISTS idx_bai_lifecycle ON broker_affiliate_intelligence(lifecycle_state);
+
+CREATE INDEX IF NOT EXISTS idx_bai_priority ON broker_affiliate_intelligence(priority_tier, priority_score);
+
+CREATE INDEX IF NOT EXISTS idx_bai_network ON broker_affiliate_intelligence(affiliate_network_id);
+
+CREATE INDEX IF NOT EXISTS idx_bp_broker ON broker_partnerships(broker_id);
+
+CREATE INDEX IF NOT EXISTS idx_bp_existing ON broker_partnerships(is_existing_relationship, lifecycle_state);
+
+CREATE INDEX IF NOT EXISTS idx_pe_broker ON partnership_evidence(broker_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_ple_broker ON partnership_lifecycle_events(broker_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_prt_status ON partnership_research_tasks(status, priority, broker_id);

@@ -15,6 +15,10 @@ import {
   type AdminRole,
 } from '../services/security.ts';
 import { evaluateReferralLinkById } from '../services/commercialEngine.ts';
+import {
+  createPartnershipRouter,
+  ensureBrokerQueuedForAffiliateResearch,
+} from './partnershipRoutes.ts';
 
 function slugify(text: string): string {
   return text
@@ -239,6 +243,7 @@ export function createAdminRouter(db: Database.Database): Router {
 
   // --- ALL ROUTES BELOW REQUIRE AUTHENTICATION ---
   router.use('/api/admin', requireAuth);
+  router.use(createPartnershipRouter(db));
 
   // Dashboard Overview & Data Quality Metrics
   router.get('/api/admin/overview', (_req, res) => {
@@ -351,6 +356,7 @@ export function createAdminRouter(db: Database.Database): Router {
       );
 
     const id = Number(info.lastInsertRowid);
+    ensureBrokerQueuedForAffiliateResearch(db, id, parsed.data.name, req.admin!.email, req.admin!.role);
     recordAuditLog(db, req.admin!, 'CREATE_BROKER', 'brokers', id, { name: parsed.data.name, slug });
     res.status(201).json({ id, slug });
   });

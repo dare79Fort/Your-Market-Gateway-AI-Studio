@@ -429,7 +429,7 @@ test('5. Broker admission validation, jurisdiction dry-run duplicate import, and
   assert.ok(jsonExport.json.count >= 21);
 });
 
-test('6. Server-enforced 9-gate commercial referral activation, bypass prevention, and kill switch', async () => {
+test('6. Simplified owner-controlled commercial referral activation, safeguards, and kill switch', async () => {
   // Disabled by default: direct redirect call returns 403 and does not leak destination URL
   const blockedDefault = await reqJson('/api/referrals/go/pp-uk-fx-research', { redirect: 'manual' });
   assert.equal(blockedDefault.status, 403);
@@ -443,7 +443,7 @@ test('6. Server-enforced 9-gate commercial referral activation, bypass preventio
   assert.ok(ppLink, 'Seeded Pepperstone UK research referral link should exist');
   assert.equal(ppLink.gateEvaluation.allowed, false);
 
-  // Commercial role cannot grant compliance_approved
+  // Commercial role cannot grant compliance_approved on legacy endpoint
   const comApproveAttempt = await reqJson(`/api/admin/referral-links/${ppLink.id}`, {
     method: 'PATCH',
     token: commercialToken,
@@ -451,85 +451,27 @@ test('6. Server-enforced 9-gate commercial referral activation, bypass preventio
   });
   assert.equal(comApproveAttempt.status, 403);
 
-  // Partial activation (enable global + link only) MUST STILL return 403
-  await reqJson('/api/admin/activation/toggle', {
-    method: 'POST',
-    token: superAdminToken,
-    body: { level: 'global', targetId: 'platform', enabled: true },
-  });
+  // Under the simplified owner-controlled model, enabling a link directly activates it
+  // WITHOUT needing global platform switch or 9 separate internal toggles
   await reqJson('/api/admin/activation/toggle', {
     method: 'POST',
     token: superAdminToken,
     body: { level: 'referral_link', targetId: ppLink.id, enabled: true },
   });
-  const blockedPartial = await reqJson('/api/referrals/go/pp-uk-fx-research', { redirect: 'manual' });
-  assert.equal(blockedPartial.status, 403, 'Partial activation must still be blocked by remaining gates');
 
-  // Satisfy ALL 9 gates cleanly as super_admin
-  await reqJson('/api/admin/activation/toggle', {
-    method: 'POST',
-    token: superAdminToken,
-    body: { level: 'customer_category', targetId: 'retail', enabled: true },
-  });
-  await reqJson('/api/admin/activation/toggle', {
-    method: 'POST',
-    token: superAdminToken,
-    body: { level: 'broker', targetId: ppLink.broker_id, enabled: true },
-  });
-  await reqJson('/api/admin/activation/toggle', {
-    method: 'POST',
-    token: superAdminToken,
-    body: { level: 'legal_entity', targetId: ppLink.legal_entity_id, enabled: true },
-  });
-  await reqJson('/api/admin/activation/toggle', {
-    method: 'POST',
-    token: superAdminToken,
-    body: { level: 'jurisdiction', targetId: ppLink.jurisdiction_id, enabled: true },
-  });
-  await reqJson('/api/admin/activation/toggle', {
-    method: 'POST',
-    token: superAdminToken,
-    body: { level: 'product', targetId: ppLink.product_id, enabled: true },
-  });
-  await reqJson(`/api/admin/brokers/${ppLink.broker_id}`, {
-    method: 'PATCH',
-    token: superAdminToken,
-    body: { admission_status: 'commercially_eligible' },
-  });
-  await reqJson(`/api/admin/jurisdictions/${ppLink.jurisdiction_id}`, {
-    method: 'PATCH',
-    token: superAdminToken,
-    body: { research_status: 'commercial_permitted' },
-  });
-  await reqJson(`/api/admin/affiliates/${ppLink.programme_id}`, {
-    method: 'PATCH',
-    token: superAdminToken,
-    body: { agreement_status: 'active', compliance_status: 'approved', campaign_enabled: true },
-  });
-  await reqJson(`/api/admin/referral-links/${ppLink.id}`, {
-    method: 'PATCH',
-    token: superAdminToken,
-    body: { compliance_approved: true, link_enabled: true },
-  });
-
-  // Enable eligibility commercial promotion flag for Pepperstone GB retail row
-  const eligRow = dbInstance
-    .prepare(
-      "SELECT id FROM broker_jurisdiction_eligibility WHERE broker_id = ? AND jurisdiction_id = ? AND customer_category = 'retail'"
-    )
-    .get(ppLink.broker_id, ppLink.jurisdiction_id) as { id: number };
-  await reqJson('/api/admin/activation/toggle', {
-    method: 'POST',
-    token: superAdminToken,
-    body: { level: 'eligibility_promotion', targetId: eligRow.id, enabled: true },
-  });
-
-  // Now public API exposes safe referral code (still routed through /api/referrals/go/)
+  // Public API immediately exposes safe referral code + mandatory disclosure & risk warning for permitted country (GB)
   const pubLive = await reqJson('/api/public/brokers/pepperstone?country=GB');
   assert.equal(pubLive.json.referral.commercialEligible, true);
   assert.equal(pubLive.json.referral.referralCode, 'pp-uk-fx-research');
+  assert.ok(pubLive.json.referral.disclosure.length > 20);
+  assert.ok(pubLive.json.referral.riskWarning.length > 20);
 
-  // Redirect now returns 302 to verified destination and logs aggregate click
+  // Restricted jurisdiction safeguard: jurisdictions marked restricted (e.g. India / IN) must NOT expose commercial referrals
+  const pubRestrictedIn = await reqJson('/api/public/brokers/pepperstone?country=IN');
+  assert.equal(pubRestrictedIn.json.referral.commercialEligible, false);
+  assert.equal(pubRestrictedIn.json.referral.referralCode, null);
+
+  // Redirect returns 302 to verified destination and logs aggregate click
   const liveRedirect = await reqJson('/api/referrals/go/pp-uk-fx-research', { redirect: 'manual' });
   assert.equal(liveRedirect.status, 302);
   assert.equal(liveRedirect.headers.get('location'), 'https://pepperstone.com/en-gb/');
@@ -537,7 +479,21 @@ test('6. Server-enforced 9-gate commercial referral activation, bypass preventio
   const clickCount = (dbInstance.prepare('SELECT COUNT(*) as c FROM referral_clicks').get() as { c: number }).c;
   assert.equal(clickCount, 1);
 
-  // Instant Global Kill Switch revokes redirect immediately
+  // Suspended agreement blocks redirect immediately even if link_enabled=1
+  await reqJson(`/api/admin/affiliates/${ppLink.programme_id}`, {
+    method: 'PATCH',
+    token: superAdminToken,
+    body: { agreement_status: 'suspended' },
+  });
+  const blockedSuspended = await reqJson('/api/referrals/go/pp-uk-fx-research', { redirect: 'manual' });
+  assert.equal(blockedSuspended.status, 403);
+
+  // Restore agreement_status to active, then verify Instant Global Kill Switch revokes redirect immediately
+  await reqJson(`/api/admin/affiliates/${ppLink.programme_id}`, {
+    method: 'PATCH',
+    token: superAdminToken,
+    body: { agreement_status: 'active' },
+  });
   const kill = await reqJson('/api/admin/activation/kill-switch', {
     method: 'POST',
     token: superAdminToken,

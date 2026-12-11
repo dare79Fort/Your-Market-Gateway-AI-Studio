@@ -285,6 +285,106 @@ export interface AutomationReadiness {
   submissionConfirmationRequirement: string;
 }
 
+export const ADDRESS_TYPES = ['registered', 'correspondence', 'courier'] as const;
+export type AddressType = (typeof ADDRESS_TYPES)[number];
+
+export const ADDRESS_TYPE_LABELS: Record<AddressType, string> = {
+  registered: 'Registered Office Address',
+  correspondence: 'Correspondence Address',
+  courier: 'Courier / Delivery Address',
+};
+
+export const PROGRAMME_TYPES = [
+  'shared_network',
+  'direct_portal',
+  'ib_programme',
+  'tracking_platform',
+  'group_hub',
+  'unavailable',
+] as const;
+
+export type ProgrammeType = (typeof PROGRAMME_TYPES)[number];
+
+export const PROGRAMME_TYPE_LABELS: Record<ProgrammeType, string> = {
+  shared_network: 'Shared Affiliate Marketplace (e.g. impact.com)',
+  direct_portal: 'Broker-Specific Direct Affiliate Portal',
+  ib_programme: 'Introducing Broker (IB) Programme',
+  tracking_platform: 'Shared Tracking Technology (Separate Registration)',
+  group_hub: 'Multi-Brand Corporate Group Partner Hub',
+  unavailable: 'No Public Affiliate Programme',
+};
+
+export const NETWORK_TYPE_LABELS: Record<'shared_network' | 'tracking_platform' | 'group_hub', string> = {
+  shared_network: 'Shared Affiliate Marketplace (Reusable Publisher Account)',
+  tracking_platform: 'Shared Tracking Technology (Separate Broker Registrations)',
+  group_hub: 'Corporate Group Partner Hub (Multi-Brand)',
+};
+
+export interface NetworkPublisherAccountRecord {
+  id: number;
+  affiliate_network_id: number;
+  network_name?: string;
+  network_slug?: string;
+  slug: string;
+  account_name: string;
+  applicant_type: 'corporate' | 'individual' | 'unverified';
+  partner_profile_id: number | null;
+  account_identifier: string;
+  account_status: 'not_registered' | 'pending_verification' | 'active' | 'suspended' | 'inactive';
+  reusability_confirmed: number;
+  reusability_notes: string;
+  is_default: number;
+  portal_url: string;
+  last_verified_at: string | null;
+  notes: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ExternalNetworkSyncRecord {
+  id: number;
+  provider: string;
+  record_type: 'programme' | 'contract' | 'terms' | 'tracking_link';
+  external_id: string;
+  external_name: string;
+  broker_id: number | null;
+  broker_name?: string | null;
+  broker_slug?: string | null;
+  affiliate_network_id: number | null;
+  status: string;
+  commercial_terms_summary: string;
+  tracking_link_url: string;
+  is_draft_link: number;
+  raw_summary_json: string;
+  synced_mode: 'mock' | 'live';
+  synced_at: string;
+  updated_at?: string;
+}
+
+export interface ImpactIntegrationStatus {
+  provider: 'impact';
+  configured: boolean;
+  mode: 'live' | 'mock' | 'not_connected';
+  accountSidPreview: string;
+  apiBaseUrl: string;
+  apiVersion: string;
+  lastSyncedAt: string | null;
+  counts: {
+    programmes: number;
+    contracts: number;
+    terms: number;
+    draftTrackingLinks: number;
+  };
+  capabilities: string[];
+  limitations: string[];
+  requiredPermissions: Array<{
+    action: string;
+    endpoint: string;
+    permission: string;
+  }>;
+  securityNote: string;
+}
+
 export interface AffiliateNetworkRecord {
   id: number;
   slug: string;
@@ -309,6 +409,7 @@ export interface AffiliateNetworkRecord {
   notes: string;
   participating_broker_count?: number;
   participating_brokers?: Array<{ broker_id: number; broker_name: string; broker_slug: string }>;
+  publisher_accounts?: NetworkPublisherAccountRecord[];
 }
 
 export interface PartnerProfileRecord {
@@ -321,6 +422,9 @@ export interface PartnerProfileRecord {
   company_registration_number: string;
   country_of_incorporation_or_residence: string;
   registered_address: string;
+  correspondence_address?: string;
+  courier_address?: string;
+  default_address_type?: AddressType;
   authorised_representative: string;
   business_email: string;
   business_phone: string;
@@ -352,7 +456,9 @@ export interface MarketingChannelRecord {
   traffic_acquisition_methods: string;
   intended_promotional_activities: string;
   analytics_verified: number;
+  analytics_notes?: string;
   is_approved_for_applications: number;
+  is_archived?: number;
   last_verified_at: string | null;
 }
 
@@ -366,8 +472,11 @@ export interface BrokerAffiliateIntelligenceRecord {
   broker_headquarters?: string;
   network_name?: string | null;
   network_slug?: string | null;
+  network_type?: 'shared_network' | 'tracking_platform' | 'group_hub' | null;
   has_affiliate_programme: ProgrammeAvailabilityStatus;
   programme_name: string;
+  programme_type?: ProgrammeType;
+  ib_accepts_publishers?: EligibilityStatus;
   programme_operator: string;
   contracting_legal_entity_id: number | null;
   contracting_entity_name: string;
@@ -476,17 +585,117 @@ export interface BrokerPartnershipRecord {
   updated_at?: string;
 }
 
+export interface PortableAssistantPackage {
+  schemaVersion: 'ymg-assisted-application-v1';
+  generatedAt: string;
+  intendedUse: string;
+  ownerApprovalPolicy: string;
+  broker: {
+    brokerId: number;
+    brokerName: string;
+    brokerSlug: string;
+    programmeName: string;
+    programmeType: ProgrammeType;
+    programmeTypeLabel: string;
+    selectedTrack: 'affiliate' | 'shared_network' | 'ib';
+    officialRegistrationUrl: string;
+    partnerPortalUrl: string;
+    ibProgrammeUrl: string;
+    networkName: string | null;
+    networkClassification: string | null;
+  };
+  applicant: {
+    selectedProfileType: 'corporate' | 'individual';
+    profileName: string;
+    legalEntityName: string;
+    companyRegistrationNumber: string;
+    country: string;
+    authorisedRepresentative: string;
+    businessEmail: string;
+    businessPhone: string;
+    primaryWebsite: string;
+    selectedAddressType: AddressType;
+    selectedAddressLabel: string;
+    selectedAddress: string;
+    allAddresses: {
+      registered: string;
+      correspondence: string;
+      courier: string;
+    };
+  };
+  reusableNetworkAccount: {
+    networkName: string;
+    accountName: string;
+    applicantType: 'corporate' | 'individual' | 'unverified';
+    accountStatus: string;
+    reusabilityConfirmed: boolean;
+    reusabilityNotes: string;
+    portalUrl: string;
+  } | null;
+  marketingChannels: Array<{
+    name: string;
+    channelType: string;
+    url: string;
+    description: string;
+    audienceSizeVerified: string;
+    audienceGeographyVerified: string;
+    analyticsVerified: boolean;
+  }>;
+  fieldMap: Array<{
+    fieldName: string;
+    label: string;
+    value: string;
+    required: boolean;
+    needsOwnerInput: boolean;
+    notes?: string;
+  }>;
+  missingInformationOnly: string[];
+  manualCheckpoints: string[];
+  complianceCaveats: string[];
+  assistantPromptText: string;
+}
+
 export interface ApplicationPreparationPackage {
   generatedAt: string;
   brokerId: number;
   brokerName: string;
   brokerSlug: string;
   programmeName: string;
+  programmeType: ProgrammeType;
+  programmeTypeLabel: string;
+  selectedProgrammeTrack: 'affiliate' | 'shared_network' | 'ib';
+  availableProgrammeTracks: Array<{
+    track: 'affiliate' | 'shared_network' | 'ib';
+    label: string;
+    url: string;
+    eligibilityNote: string;
+    caution?: string;
+  }>;
   officialRegistrationUrl: string;
   partnerPortalUrl: string;
+  ibProgrammeUrl: string;
   recommendedApplicantType: 'corporate' | 'individual' | 'review_existing' | 'not_applicable';
   recommendedApplicantReasoning: string;
   alternativeApplicantType: 'corporate' | 'individual' | 'none';
+  selectedApplicantType: 'corporate' | 'individual';
+  selectedAddressType: AddressType;
+  selectedAddressLabel: string;
+  selectedAddressValue: string;
+  savedAddresses: {
+    registered: string;
+    correspondence: string;
+    courier: string;
+  };
+  reusableNetworkAccount: {
+    id: number;
+    networkName: string;
+    accountName: string;
+    applicantType: 'corporate' | 'individual' | 'unverified';
+    accountStatus: string;
+    reusabilityConfirmed: boolean;
+    reusabilityNotes: string;
+    portalUrl: string;
+  } | null;
   duplicateRegistrationBlocked: boolean;
   existingRelationships: Array<{
     id: number;
@@ -507,6 +716,8 @@ export interface ApplicationPreparationPackage {
     name: string;
     url: string;
     analyticsVerified: boolean;
+    audienceSizeVerified?: string;
+    audienceGeographyVerified?: string;
   }>;
   suggestedFormFields: Array<{
     fieldName: string;
@@ -532,6 +743,7 @@ export interface ApplicationPreparationPackage {
   ownerDecisionsRequired: string[];
   recommendedNextAction: string;
   automationReadiness: AutomationReadiness;
+  portableAssistantPackage: PortableAssistantPackage;
   enquiryEmailDraft: {
     recipientHint: string;
     subject: string;

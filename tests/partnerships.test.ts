@@ -485,9 +485,11 @@ test('9. Cloudflare Worker + Additive D1 Migration (0001 + 0002 + 0003) parity v
   sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0001_schema.sql'), 'utf8'));
   sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0002_seed.sql'), 'utf8'));
   const phase4aSql = fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0003_phase4a_partnerships.sql'), 'utf8');
-  // Execute twice to confirm idempotency
+  const phase4bSql = fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0004_phase4b_assisted_applications.sql'), 'utf8');
+  // Execute 0003 twice to confirm idempotency, then apply additive 0004
   sqlite.exec(phase4aSql);
   sqlite.exec(phase4aSql);
+  sqlite.exec(phase4bSql);
 
   const workerEnv: WorkerEnv = {
     DB: createMockD1(sqlite),
@@ -851,6 +853,7 @@ test('11. Phase 4A.1 Administration Security Hardening: noindex/no-store headers
   sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0001_schema.sql'), 'utf8'));
   sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0002_seed.sql'), 'utf8'));
   sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0003_phase4a_partnerships.sql'), 'utf8'));
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0004_phase4b_assisted_applications.sql'), 'utf8'));
 
   const mockAssets: NonNullable<WorkerEnv['ASSETS']> = {
     async fetch() {
@@ -958,4 +961,676 @@ test('11. Phase 4A.1 Administration Security Hardening: noindex/no-store headers
 
   sqlite.close();
 });
+
+test('12. Phase 4B Express: Multi-address profiles, Corporate/Individual selection, channel edit/archive, evidence edit, reusable accounts & Impact.com mocked API', async () => {
+  // 1. Update corporate profile with separate Registered, Correspondence, and Courier addresses
+  const profRes = await reqJson('/api/admin/partnerships/profiles', { token: superAdminToken });
+  assert.equal(profRes.status, 200);
+  const corp = profRes.data.profiles.find((p: any) => p.profile_type === 'corporate');
+  assert.ok(corp);
+
+  const saveProf = await reqJson('/api/admin/partnerships/profiles', {
+    method: 'PUT',
+    token: superAdminToken,
+    body: {
+      id: corp.id,
+      company_registration_number: '12345678',
+      authorised_representative: 'Jane Director',
+      business_email: 'partnerships@yourmarketgateway.com',
+      registered_address: '10 Bishopsgate, London EC2N 4BQ, United Kingdom',
+      correspondence_address: 'PO Box 42, London EC2N 1AA, United Kingdom',
+      courier_address: '25 Canary Wharf, London E14 5AB, United Kingdom',
+      default_address_type: 'correspondence',
+    },
+  });
+  assert.equal(saveProf.status, 200);
+
+  // 2. Verify saved addresses appear in broker application package, with explicit Corporate/Individual & address selectors
+  const dash = await reqJson('/api/admin/partnerships/dashboard?q=pepperstone', { token: superAdminToken });
+  const pep = dash.data.brokers.find((b: any) => b.broker_slug === 'pepperstone');
+  assert.ok(pep);
+
+  const pepDefault = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}`, { token: superAdminToken });
+  assert.equal(pepDefault.status, 200);
+  const pkgDefault = pepDefault.data.applicationPackage;
+  assert.equal(pkgDefault.selectedApplicantType, 'corporate');
+  assert.equal(pkgDefault.selectedAddressType, 'correspondence');
+  assert.equal(pkgDefault.selectedAddressValue, 'PO Box 42, London EC2N 1AA, United Kingdom');
+  assert.equal(pkgDefault.savedAddresses.registered, '10 Bishopsgate, London EC2N 4BQ, United Kingdom');
+  assert.equal(pkgDefault.savedAddresses.courier, '25 Canary Wharf, London E14 5AB, United Kingdom');
+  assert.ok(pkgDefault.suggestedFormFields.some((f: any) => f.suggestedValue.includes('PO Box 42')));
+  assert.equal(pkgDefault.portableAssistantPackage.schemaVersion, 'ymg-assisted-application-v1');
+  assert.ok(pkgDefault.portableAssistantPackage.assistantPromptText.includes('NEVER submit'));
+  assert.ok(pkgDefault.reusableNetworkAccount);
+  assert.equal(pkgDefault.reusableNetworkAccount.accountName, 'Your Market Gateway');
+  assert.equal(pkgDefault.reusableNetworkAccount.applicantType, 'unverified');
+  assert.equal(pkgDefault.reusableNetworkAccount.reusabilityConfirmed, false);
+
+  // Switch explicitly to Individual profile + Courier address
+  const pepIndCourier = await reqJson(
+    `/api/admin/partnerships/brokers/${pep.broker_id}?profileType=individual&addressType=courier`,
+    { token: superAdminToken }
+  );
+  assert.equal(pepIndCourier.status, 200);
+  assert.equal(pepIndCourier.data.applicationPackage.selectedApplicantType, 'individual');
+  assert.equal(pepIndCourier.data.applicationPackage.selectedAddressType, 'courier');
+
+  // 3. Verify IG explicitly distinguishes affiliate programme from restricted/institutional IB & marks Impact reusability unconfirmed
+  const igDash = await reqJson('/api/admin/partnerships/dashboard?q=ig', { token: superAdminToken });
+  const ig = igDash.data.brokers.find((b: any) => b.broker_slug === 'ig');
+  assert.ok(ig);
+  const igDossier = await reqJson(`/api/admin/partnerships/brokers/${ig.broker_id}?programmeTrack=ib`, {
+    token: superAdminToken,
+  });
+  assert.equal(igDossier.status, 200);
+  const ibTrack = igDossier.data.applicationPackage.availableProgrammeTracks.find((t: any) => t.track === 'ib');
+  assert.ok(ibTrack?.caution && ibTrack.caution.toLowerCase().includes('regulated or institutional introducers'));
+
+  // 4. Edit existing marketing channel, update verified analytics, then archive and confirm excluded from application package
+  const createChan = await reqJson('/api/admin/partnerships/channels', {
+    method: 'POST',
+    token: superAdminToken,
+    body: {
+      name: 'YMG Trader Digest',
+      channel_type: 'editorial_content',
+      official_url: 'https://yourmarketgateway.com/digest',
+      description: 'Weekly research digest',
+      audience_size_verified: '1,200 verified subscribers',
+      analytics_verified: true,
+      analytics_notes: 'Verified via Cloudflare Analytics',
+    },
+  });
+  assert.equal(createChan.status, 201);
+  const chanId = createChan.data.id;
+
+  const editChan = await reqJson(`/api/admin/partnerships/channels/${chanId}`, {
+    method: 'PATCH',
+    token: superAdminToken,
+    body: {
+      name: 'YMG Institutional Digest',
+      audience_size_verified: '1,500 verified subscribers',
+      analytics_verified: true,
+      analytics_notes: 'Audited Q4 2026',
+    },
+  });
+  assert.equal(editChan.status, 200);
+
+  const archiveChan = await reqJson(`/api/admin/partnerships/channels/${chanId}`, {
+    method: 'PATCH',
+    token: superAdminToken,
+    body: { is_archived: true },
+  });
+  assert.equal(archiveChan.status, 200);
+
+  const afterArchive = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}`, { token: superAdminToken });
+  assert.equal(
+    afterArchive.data.applicationPackage.approvedChannelsIncluded.some((c: any) => c.name === 'YMG Institutional Digest'),
+    false
+  );
+
+  // 5. Edit broker programme_type, network association, and inline evidence record
+  const patchIntel = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}`, {
+    method: 'PATCH',
+    token: superAdminToken,
+    body: {
+      programme_name: 'Pepperstone Partners (via impact.com)',
+      programme_type: 'shared_network',
+      ib_accepts_publishers: 'accepted_with_conditions',
+    },
+  });
+  assert.equal(patchIntel.status, 200);
+
+  assert.ok(pepDefault.data.evidence.length > 0);
+  const evId = pepDefault.data.evidence[0].id;
+  const patchEv = await reqJson(`/api/admin/partnerships/evidence/${evId}`, {
+    method: 'PATCH',
+    token: superAdminToken,
+    body: {
+      verified_fact: 'Owner verified Pepperstone affiliate programme submission through impact.com.',
+      status: 'verified',
+    },
+  });
+  assert.equal(patchEv.status, 200);
+
+  // 6. Reusable network publisher accounts + sensitive data guard
+  const netsRes = await reqJson('/api/admin/partnerships/networks', { token: superAdminToken });
+  assert.equal(netsRes.status, 200);
+  const impactNet = netsRes.data.networks.find((n: any) => n.slug === 'impact-com');
+  assert.ok(impactNet);
+  assert.ok(impactNet.publisher_accounts.some((a: any) => a.account_name === 'Your Market Gateway'));
+
+  const blockedSecretAcc = await reqJson(`/api/admin/partnerships/networks/${impactNet.id}/accounts`, {
+    method: 'POST',
+    token: superAdminToken,
+    body: {
+      account_name: 'Bad Account',
+      notes: 'password: MySecretPassword123',
+    },
+  });
+  assert.equal(blockedSecretAcc.status, 400);
+
+  // 7. Batch preparation with explicit profile & address selection
+  const batchRes = await reqJson('/api/admin/partnerships/batch/prepare', {
+    method: 'POST',
+    token: superAdminToken,
+    body: { brokerIds: [pep.broker_id, ig.broker_id], profileType: 'corporate', addressType: 'courier' },
+  });
+  assert.equal(batchRes.status, 200);
+  assert.equal(batchRes.data.packages.length, 2);
+  assert.equal(batchRes.data.packages[0].selectedAddressType, 'courier');
+  assert.equal(batchRes.data.packages[0].selectedAddressValue, '25 Canary Wharf, London E14 5AB, United Kingdom');
+
+  // 8. Modular Impact.com Mocked Integration (dev/test mode): status, requiredPermissions, test, sync programmes, sync contracts, and draft-only tracking link
+  const impactStatus = await reqJson('/api/admin/partnerships/integrations/impact/status', { token: superAdminToken });
+  assert.equal(impactStatus.status, 200);
+  assert.equal(impactStatus.data.status.mode, 'mock');
+  assert.ok(Array.isArray(impactStatus.data.status.requiredPermissions));
+  assert.equal(impactStatus.data.status.requiredPermissions.length, 4);
+  assert.ok(
+    impactStatus.data.status.requiredPermissions.some((p: any) =>
+      String(p.endpoint).includes('/Programs/{ProgramId}/TrackingLinks')
+    )
+  );
+
+  const impactTest = await reqJson('/api/admin/partnerships/integrations/impact/test', {
+    method: 'POST',
+    token: superAdminToken,
+    body: {},
+  });
+  assert.equal(impactTest.status, 200);
+  assert.equal(impactTest.data.ok, true);
+
+  const syncProgs = await reqJson('/api/admin/partnerships/integrations/impact/sync-programmes', {
+    method: 'POST',
+    token: superAdminToken,
+    body: {},
+  });
+  assert.equal(syncProgs.status, 200);
+  assert.ok(syncProgs.data.syncedCount >= 1);
+
+  const syncContracts = await reqJson('/api/admin/partnerships/integrations/impact/sync-partnerships', {
+    method: 'POST',
+    token: superAdminToken,
+    body: {},
+  });
+  assert.equal(syncContracts.status, 200);
+  assert.ok(syncContracts.data.syncedCount >= 1);
+
+  const draftLink = await reqJson('/api/admin/partnerships/integrations/impact/tracking-links', {
+    method: 'POST',
+    token: superAdminToken,
+    body: {
+      programId: 'impact-pepperstone-mock',
+      brokerId: pep.broker_id,
+      deepLink: 'https://pepperstone.com/',
+      subId1: 'ymg-test',
+    },
+  });
+  assert.equal(draftLink.status, 201);
+  assert.equal(draftLink.data.publishedPublicly, false);
+  assert.ok(draftLink.data.draftLink?.trackingUrl?.startsWith('https://'));
+
+  // CRITICAL: Draft Impact.com tracking link must NEVER be published on the public broker profile!
+  const pubPep = await reqJson('/api/public/brokers/pepperstone?country=GB');
+  assert.equal(pubPep.status, 200);
+  assert.equal(pubPep.data.referral.commercialEligible, false);
+
+  // Verify exact impact-site-verification meta tag remains intact in index.html
+  const indexHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  assert.ok(
+    indexHtml.includes("<meta name='impact-site-verification' value='af666a5d-1975-4023-adc6-7798d0d761ee'>")
+  );
+});
+
+test('13. Phase 4B Cloudflare Worker + Additive D1 0004 Migration: non-destructive upgrade, multi-address, network accounts & Impact.com parity', async () => {
+  const sqlite = new Database(':memory:');
+  sqlite.pragma('foreign_keys = ON');
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0001_schema.sql'), 'utf8'));
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0002_seed.sql'), 'utf8'));
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0003_phase4a_partnerships.sql'), 'utf8'));
+
+  // Simulate owner-maintained production rows BEFORE running 0004
+  sqlite
+    .prepare(
+      "UPDATE partner_profiles SET registered_address = '1 Owner Street, London EC1A 1BB', company_registration_number = 'OWNER-888' WHERE slug = 'topquest-limited-corporate'"
+    )
+    .run();
+  sqlite
+    .prepare(
+      "UPDATE broker_affiliate_intelligence SET lifecycle_state = 'application_submitted', recommended_next_action = 'Owner custom action' WHERE broker_id = (SELECT id FROM brokers WHERE slug = 'pepperstone')"
+    )
+    .run();
+
+  // Apply additive 0004 migration
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0004_phase4b_assisted_applications.sql'), 'utf8'));
+
+  // Verify owner rows were NOT overwritten
+  const ownerProf = sqlite
+    .prepare("SELECT registered_address, company_registration_number FROM partner_profiles WHERE slug = 'topquest-limited-corporate'")
+    .get() as any;
+  assert.equal(ownerProf.registered_address, '1 Owner Street, London EC1A 1BB');
+  assert.equal(ownerProf.company_registration_number, 'OWNER-888');
+
+  const ownerPep = sqlite
+    .prepare(
+      "SELECT lifecycle_state, recommended_next_action FROM broker_affiliate_intelligence WHERE broker_id = (SELECT id FROM brokers WHERE slug = 'pepperstone')"
+    )
+    .get() as any;
+  assert.equal(ownerPep.lifecycle_state, 'application_submitted');
+  assert.equal(ownerPep.recommended_next_action, 'Owner custom action');
+
+  // Verify seeded Impact.com "Your Market Gateway" publisher account does NOT over-assert corporate ownership or marketplace eligibility
+  const impactAcc = sqlite
+    .prepare(
+      "SELECT account_name, applicant_type, partner_profile_id, account_status, reusability_confirmed FROM network_publisher_accounts WHERE slug = 'impact-your-market-gateway'"
+    )
+    .get() as any;
+  assert.ok(impactAcc);
+  assert.equal(impactAcc.account_name, 'Your Market Gateway');
+  assert.equal(impactAcc.applicant_type, 'unverified');
+  assert.equal(impactAcc.partner_profile_id, null);
+  assert.equal(impactAcc.account_status, 'pending_verification');
+  assert.equal(impactAcc.reusability_confirmed, 0);
+
+  // A. PRODUCTION WORKER MODE (no IMPACT_* secrets, no YMG_ALLOW_MOCK_IMPACT):
+  // MUST display "Not Connected" and NEVER write simulated records to D1.
+  const prodWorkerEnv: WorkerEnv = {
+    DB: createMockD1(sqlite),
+    APP_URL: 'https://yourmarketgateway.com',
+    YMG_SESSION_SECRET: 'test-session-secret-4b-0123456789abcdef',
+    YMG_ADMIN_BOOTSTRAP_SECRET: 'test-bootstrap-secret-4b-0123456789',
+  };
+
+  const bootRes = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/auth/bootstrap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'worker-4b@yourmarketgateway.com',
+        displayName: 'Worker 4B Admin',
+        password: 'WorkerStrongPassword!2026',
+        bootstrapSecret: prodWorkerEnv.YMG_ADMIN_BOOTSTRAP_SECRET,
+      }),
+    }),
+    prodWorkerEnv
+  );
+  assert.equal(bootRes.status, 201);
+  const { token } = (await bootRes.json()) as { token: string };
+
+  const wProdImpactStatus = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/status', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    prodWorkerEnv
+  );
+  assert.equal(wProdImpactStatus.status, 200);
+  const wProdImpactStatusJson = (await wProdImpactStatus.json()) as any;
+  assert.equal(wProdImpactStatusJson.status.mode, 'not_connected');
+  assert.equal(wProdImpactStatusJson.status.accountSidPreview, 'Not Connected');
+  assert.equal(wProdImpactStatusJson.syncRecords.length, 0);
+
+  const wProdTest = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+    }),
+    prodWorkerEnv
+  );
+  assert.equal(wProdTest.status, 503);
+
+  const wProdSyncProgs = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/sync-programmes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+    }),
+    prodWorkerEnv
+  );
+  assert.equal(wProdSyncProgs.status, 503);
+
+  const wProdSyncContracts = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/sync-partnerships', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+    }),
+    prodWorkerEnv
+  );
+  assert.equal(wProdSyncContracts.status, 503);
+
+  const wProdDraftLink = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/tracking-links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ programId: '21840', deepLink: 'https://pepperstone.com/' }),
+    }),
+    prodWorkerEnv
+  );
+  assert.equal(wProdDraftLink.status, 503);
+
+  // Confirm ZERO simulated rows were written into external_network_sync_records in production mode
+  const prodSyncCount = (sqlite.prepare('SELECT COUNT(*) as c FROM external_network_sync_records').get() as any).c;
+  assert.equal(prodSyncCount, 0);
+
+  // B. EXPLICIT DEV/TEST OPT-IN MOCK MODE (YMG_ALLOW_MOCK_IMPACT = 'true'):
+  const devMockWorkerEnv: WorkerEnv = {
+    ...prodWorkerEnv,
+    YMG_ALLOW_MOCK_IMPACT: 'true',
+  };
+
+  const wMockImpactStatus = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/status', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    devMockWorkerEnv
+  );
+  assert.equal(wMockImpactStatus.status, 200);
+  const wMockImpactStatusJson = (await wMockImpactStatus.json()) as any;
+  assert.equal(wMockImpactStatusJson.status.mode, 'mock');
+
+  const wSyncProgs = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/sync-programmes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+    }),
+    devMockWorkerEnv
+  );
+  assert.equal(wSyncProgs.status, 200);
+
+  const wDraftLink = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/tracking-links', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ programId: 'impact-pepperstone-mock', deepLink: 'https://pepperstone.com/' }),
+    }),
+    devMockWorkerEnv
+  );
+  assert.equal(wDraftLink.status, 201);
+  const wDraftBody = (await wDraftLink.json()) as any;
+  assert.equal(wDraftBody.publishedPublicly, false);
+
+  // Verify production Worker filters out mock sync records completely even if present in DB
+  const wProdFilteredStatus = await (
+    await worker.fetch(
+      new Request('https://yourmarketgateway.com/api/admin/partnerships/integrations/impact/status', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      prodWorkerEnv
+    )
+  ).json() as any;
+  assert.equal(wProdFilteredStatus.status.mode, 'not_connected');
+  assert.equal(wProdFilteredStatus.syncRecords.length, 0);
+
+  // Worker multi-address profile update & broker dossier verification
+  const wProfiles = await (
+    await worker.fetch(
+      new Request('https://yourmarketgateway.com/api/admin/partnerships/profiles', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      prodWorkerEnv
+    )
+  ).json() as any;
+  const wCorp = wProfiles.profiles.find((p: any) => p.profile_type === 'corporate');
+
+  const wUpdateProf = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/profiles', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        id: wCorp.id,
+        correspondence_address: 'Worker Suite 99, London EC2N 4BQ',
+        courier_address: 'Worker Courier Desk, London E14 5AB',
+        default_address_type: 'correspondence',
+      }),
+    }),
+    prodWorkerEnv
+  );
+  assert.equal(wUpdateProf.status, 200);
+
+  const wDash = await (
+    await worker.fetch(
+      new Request('https://yourmarketgateway.com/api/admin/partnerships/dashboard?q=pepperstone', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      prodWorkerEnv
+    )
+  ).json() as any;
+  const wPep = wDash.brokers.find((b: any) => b.broker_slug === 'pepperstone');
+  const wDossier = await (
+    await worker.fetch(
+      new Request(
+        `https://yourmarketgateway.com/api/admin/partnerships/brokers/${wPep.broker_id}?profileType=corporate&addressType=courier`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      ),
+      prodWorkerEnv
+    )
+  ).json() as any;
+  assert.equal(wDossier.applicationPackage.selectedAddressType, 'courier');
+  assert.equal(wDossier.applicationPackage.selectedAddressValue, 'Worker Courier Desk, London E14 5AB');
+  assert.equal(wDossier.applicationPackage.portableAssistantPackage.schemaVersion, 'ymg-assisted-application-v1');
+  // Production Worker exposes zero mock records on the dossier
+  assert.equal(wDossier.impactSyncRecords.length, 0);
+
+  // Preserved affiliate links intact on Worker
+  const wIc = await (await worker.fetch(new Request('https://yourmarketgateway.com/api/public/brokers/ic-markets?country=GB'), prodWorkerEnv)).json() as any;
+  assert.equal(wIc.broker.official_website, 'https://ic.com/?camp=26058');
+
+  sqlite.close();
+});
+
+test('14. Migration 0004 full owner-data preservation & live backward compatibility with currently deployed Phase 4A.1 Worker', async () => {
+  const sqlite = new Database(':memory:');
+  sqlite.pragma('foreign_keys = ON');
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0001_schema.sql'), 'utf8'));
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0002_seed.sql'), 'utf8'));
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0003_phase4a_partnerships.sql'), 'utf8'));
+
+  // Populate comprehensive simulated owner-entered Phase 4A.1 production data BEFORE running 0004
+  sqlite
+    .prepare(
+      `UPDATE partner_profiles
+       SET registered_address = '77 Gracechurch Street, London EC3V 0AS, UK',
+           company_registration_number = 'UK-12345678',
+           business_email = 'owner@yourmarketgateway.com',
+           business_phone = '+44 20 7946 0001'
+       WHERE slug = 'topquest-limited-corporate'`
+    )
+    .run();
+
+  sqlite
+    .prepare(
+      `UPDATE marketing_channels
+       SET description = 'Owner-edited YMG website description',
+           audience_size_verified = '4,200 monthly sessions'
+       WHERE slug = 'your-market-gateway'`
+    )
+    .run();
+
+  const pepId = (sqlite.prepare("SELECT id FROM brokers WHERE slug = 'pepperstone'").get() as { id: number }).id;
+  const igId = (sqlite.prepare("SELECT id FROM brokers WHERE slug = 'ig'").get() as { id: number }).id;
+
+  sqlite
+    .prepare(
+      `UPDATE broker_affiliate_intelligence
+       SET lifecycle_state = 'application_submitted',
+           recommended_next_action = 'Await Pepperstone review (5 working days)',
+           research_limitations = 'Owner custom research note'
+       WHERE broker_id = ?`
+    )
+    .run(pepId);
+
+  sqlite
+    .prepare(
+      `INSERT INTO broker_partnerships (
+         broker_id, relationship_name, programme_operator, contracting_counterparty,
+         applicant_type, applicant_identity, provenance, is_existing_relationship,
+         external_affiliate_id, lifecycle_state, commercial_model, notes
+       ) VALUES (?, 'Owner Custom Pepperstone Record', 'Pepperstone', 'Pepperstone Limited',
+                 'corporate', 'Topquest Limited', 'ymg_application', 0, 'PEP-OWNER-99',
+                 'application_submitted', 'cpa', 'Owner entered before 0004')`
+    )
+    .run(pepId);
+
+  // Bootstrap the currently deployed Phase 4A.1 Worker BEFORE applying 0004 to create an authentic owner-enabled affiliate link
+  const pre4bWorkerMod = await import('../backups/ymg-phase4a1-pre-4b/worker/index.ts');
+  const pre4bWorker = pre4bWorkerMod.default;
+  const compatEnv: WorkerEnv = {
+    DB: createMockD1(sqlite),
+    APP_URL: 'https://yourmarketgateway.com',
+    YMG_SESSION_SECRET: 'test-session-secret-compat-0123456789abcdef',
+    YMG_ADMIN_BOOTSTRAP_SECRET: 'test-bootstrap-secret-compat-0123456789',
+  };
+
+  const boot4a1 = await pre4bWorker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/auth/bootstrap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'compat-admin@yourmarketgateway.com',
+        displayName: 'Compat Admin',
+        password: 'CompatStrongPassword!2026',
+        bootstrapSecret: compatEnv.YMG_ADMIN_BOOTSTRAP_SECRET,
+      }),
+    }),
+    compatEnv
+  );
+  assert.equal(boot4a1.status, 201);
+  const { token: token4a1 } = (await boot4a1.json()) as { token: string };
+
+  const pre4bSaveLink = await pre4bWorker.fetch(
+    new Request(`https://yourmarketgateway.com/api/admin/partnerships/brokers/${igId}/affiliate-link`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token4a1}` },
+      body: JSON.stringify({
+        referralUrl: 'https://example-partner.test/ig-owner',
+        approvalStatus: 'approved',
+        applicantType: 'corporate',
+        enabled: true,
+        externalAffiliateId: 'OWNER-IG-PRE4B',
+      }),
+    }),
+    compatEnv
+  );
+  assert.equal(pre4bSaveLink.status, 200);
+  const pre4bLinkCode = ((await pre4bSaveLink.json()) as any).affiliateLink.referralCode as string;
+  assert.ok(pre4bLinkCode);
+
+  // Execute additive migration 0004 on top of the live Phase 4A.1 database
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0004_phase4b_assisted_applications.sql'), 'utf8'));
+
+  // 1. Assert 100% preservation of all owner-entered data
+  const profAfter = sqlite
+    .prepare(
+      "SELECT registered_address, company_registration_number, business_email, business_phone, correspondence_address, courier_address, default_address_type FROM partner_profiles WHERE slug = 'topquest-limited-corporate'"
+    )
+    .get() as any;
+  assert.equal(profAfter.registered_address, '77 Gracechurch Street, London EC3V 0AS, UK');
+  assert.equal(profAfter.company_registration_number, 'UK-12345678');
+  assert.equal(profAfter.business_email, 'owner@yourmarketgateway.com');
+  assert.equal(profAfter.business_phone, '+44 20 7946 0001');
+  assert.equal(profAfter.default_address_type, 'registered');
+
+  const chanAfter = sqlite
+    .prepare("SELECT description, audience_size_verified, is_archived FROM marketing_channels WHERE slug = 'your-market-gateway'")
+    .get() as any;
+  assert.equal(chanAfter.description, 'Owner-edited YMG website description');
+  assert.equal(chanAfter.audience_size_verified, '4,200 monthly sessions');
+  assert.equal(chanAfter.is_archived, 0);
+
+  const pepIntelAfter = sqlite
+    .prepare('SELECT lifecycle_state, recommended_next_action, research_limitations FROM broker_affiliate_intelligence WHERE broker_id = ?')
+    .get(pepId) as any;
+  assert.equal(pepIntelAfter.lifecycle_state, 'application_submitted');
+  assert.equal(pepIntelAfter.recommended_next_action, 'Await Pepperstone review (5 working days)');
+  assert.equal(pepIntelAfter.research_limitations, 'Owner custom research note');
+
+  const partnershipAfter = sqlite
+    .prepare("SELECT relationship_name, external_affiliate_id, notes FROM broker_partnerships WHERE external_affiliate_id = 'PEP-OWNER-99'")
+    .get() as any;
+  assert.equal(partnershipAfter.relationship_name, 'Owner Custom Pepperstone Record');
+  assert.equal(partnershipAfter.notes, 'Owner entered before 0004');
+
+  const linkAfter = sqlite
+    .prepare('SELECT destination_url, link_enabled FROM referral_links WHERE referral_code = ?')
+    .get(pre4bLinkCode) as any;
+  assert.equal(linkAfter.destination_url, 'https://example-partner.test/ig-owner');
+  assert.equal(linkAfter.link_enabled, 1);
+
+  // Existing IC Markets, Blueberry Markets, Tickmill links completely untouched
+  const icUrl = (sqlite.prepare("SELECT official_website FROM brokers WHERE slug = 'ic-markets'").get() as any).official_website;
+  const bbUrl = (sqlite.prepare("SELECT official_website FROM brokers WHERE slug = 'blueberry-markets'").get() as any).official_website;
+  const tmUrl = (sqlite.prepare("SELECT official_website FROM brokers WHERE slug = 'tickmill'").get() as any).official_website;
+  assert.equal(icUrl, 'https://ic.com/?camp=26058');
+  assert.equal(bbUrl, 'https://portal.blueberrymarkets.com/rc/6gklvo990h');
+  assert.equal(tmUrl, 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
+
+  // 2. Verify live backward compatibility of the currently deployed Phase 4A.1 Worker against the 0004-migrated D1 DB
+  // (This mirrors the exact deployment window AFTER running 0004 remotely and BEFORE wrangler deploy finishes.)
+  const healthRes = await pre4bWorker.fetch(new Request('https://yourmarketgateway.com/api/health'), compatEnv);
+  assert.equal(healthRes.status, 200);
+
+  const pubIcRes = await pre4bWorker.fetch(new Request('https://yourmarketgateway.com/api/public/brokers/ic-markets?country=GB'), compatEnv);
+  assert.equal(pubIcRes.status, 200);
+  assert.equal(((await pubIcRes.json()) as any).broker.official_website, 'https://ic.com/?camp=26058');
+
+  const redirAfter0004 = await pre4bWorker.fetch(
+    new Request(`https://yourmarketgateway.com/api/referrals/go/${pre4bLinkCode}`),
+    compatEnv
+  );
+  assert.equal(redirAfter0004.status, 302);
+  assert.equal(redirAfter0004.headers.get('location'), 'https://example-partner.test/ig-owner');
+
+  const dash4a1 = await pre4bWorker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/dashboard', {
+      headers: { Authorization: `Bearer ${token4a1}` },
+    }),
+    compatEnv
+  );
+  assert.equal(dash4a1.status, 200);
+  assert.equal(((await dash4a1.json()) as any).metrics.totalBrokersInUniverse, 95);
+
+  const dossier4a1 = await pre4bWorker.fetch(
+    new Request(`https://yourmarketgateway.com/api/admin/partnerships/brokers/${pepId}`, {
+      headers: { Authorization: `Bearer ${token4a1}` },
+    }),
+    compatEnv
+  );
+  assert.equal(dossier4a1.status, 200);
+
+  const nets4a1 = await pre4bWorker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/networks', {
+      headers: { Authorization: `Bearer ${token4a1}` },
+    }),
+    compatEnv
+  );
+  assert.equal(nets4a1.status, 200);
+
+  const profs4a1 = await pre4bWorker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/profiles', {
+      headers: { Authorization: `Bearer ${token4a1}` },
+    }),
+    compatEnv
+  );
+  assert.equal(profs4a1.status, 200);
+
+  const corpRow4a1 = ((await profs4a1.json()) as any).profiles.find((p: any) => p.profile_type === 'corporate');
+  const putProf4a1 = await pre4bWorker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/partnerships/profiles', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token4a1}` },
+      body: JSON.stringify({
+        id: corpRow4a1.id,
+        authorised_representative: 'Director During Upgrade Window',
+      }),
+    }),
+    compatEnv
+  );
+  assert.equal(putProf4a1.status, 200);
+
+  sqlite.close();
+});
+
+
 

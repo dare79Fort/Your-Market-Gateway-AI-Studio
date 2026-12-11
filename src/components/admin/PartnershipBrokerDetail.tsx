@@ -2,39 +2,52 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bot,
   Check,
   ClipboardCopy,
   Download,
+  Edit3,
   ExternalLink,
+  FileJson,
   FileText,
   Link2,
   Mail,
   PauseCircle,
   PlayCircle,
   Plus,
+  Send,
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { apiGet, apiSend } from '../../lib/api';
 import {
+  ADDRESS_TYPES,
+  ADDRESS_TYPE_LABELS,
   COMMERCIAL_MODELS,
   ELIGIBILITY_LABELS,
   ELIGIBILITY_STATUSES,
   PRIORITY_TIERS,
   PROGRAMME_AVAILABILITY_STATUSES,
+  PROGRAMME_TYPES,
+  PROGRAMME_TYPE_LABELS,
   SIMPLE_PARTNERSHIP_STATUSES,
   SIMPLE_STATUS_LABELS,
   formatSimpleStatusLabel,
   mapLifecycleToSimpleStatus,
+  type AddressType,
   type ApplicationPreparationPackage,
   type BrokerAffiliateIntelligenceRecord,
   type BrokerPartnershipRecord,
   type EligibilityStatus,
+  type ExternalNetworkSyncRecord,
+  type NetworkPublisherAccountRecord,
   type PartnershipFlexibility,
   type PartnershipLifecycleState,
   type PriorityTier,
+  type ProgrammeType,
   type SimplePartnershipStatus,
 } from '../../../shared/partnerships/types';
+import { ApplyPartnershipModal } from './ApplyPartnershipModal';
 
 interface Props {
   brokerId: number;
@@ -79,6 +92,9 @@ interface DossierResponse {
     publisher_registration_url: string;
     comparative_assessment: string;
   } | null;
+  availableNetworks?: Array<{ id: number; slug: string; name: string; network_type: string }>;
+  publisherAccounts?: NetworkPublisherAccountRecord[];
+  impactSyncRecords?: ExternalNetworkSyncRecord[];
   evidence: Array<{
     id: number;
     source_type: string;
@@ -191,6 +207,21 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
     confidence: 'high',
     status: 'verified',
   });
+  const [editingEvidenceId, setEditingEvidenceId] = useState<number | null>(null);
+  const [editEvForm, setEditEvForm] = useState({
+    source_type: 'official_affiliate_page',
+    source_url: '',
+    source_title: '',
+    verified_fact: '',
+    confidence: 'high',
+    status: 'verified',
+  });
+
+  // Phase 4B assisted application workflow & prep selectors
+  const [showApplyModal, setShowApplyModal] = useState(false);
+  const [prepProfileType, setPrepProfileType] = useState<'' | 'corporate' | 'individual'>('');
+  const [prepAddressType, setPrepAddressType] = useState<'' | AddressType>('');
+  const [prepTrack, setPrepTrack] = useState<'' | 'affiliate' | 'shared_network' | 'ib'>('');
 
   // Intelligence edit form state
   const [editForm, setEditForm] = useState<Record<string, any>>({});
@@ -206,49 +237,69 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
   });
   const [savingLink, setSavingLink] = useState(false);
 
-  const loadDossier = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await apiGet<DossierResponse>(`/api/admin/partnerships/brokers/${brokerId}`, adminToken);
-      setDossier(data);
-      setTargetSimpleStatus(
-        data.simpleStatus || mapLifecycleToSimpleStatus(data.intelligence.lifecycle_state, data.hasLivePublicLink)
-      );
-      setExpectedResponseDate(data.intelligence.follow_up_date || '');
-      setNextAction(data.intelligence.recommended_next_action || '');
-      if (data.affiliateLink) {
-        setAffForm({
-          applicantType: data.affiliateLink.applicantType || 'corporate',
-          approvalStatus: data.affiliateLink.approvalStatus || 'pending',
-          referralUrl: data.affiliateLink.referralUrl || '',
-          enabled: Boolean(data.affiliateLink.enabled),
-          externalAffiliateId: data.affiliateLink.externalAffiliateId || '',
-          restrictionsNote: data.affiliateLink.restrictionsNote || '',
+  const loadDossier = useCallback(
+    async (overrides?: {
+      profileType?: '' | 'corporate' | 'individual';
+      addressType?: '' | AddressType;
+      programmeTrack?: '' | 'affiliate' | 'shared_network' | 'ib';
+    }) => {
+      setLoading(true);
+      try {
+        const effProfile = overrides?.profileType !== undefined ? overrides.profileType : prepProfileType;
+        const effAddress = overrides?.addressType !== undefined ? overrides.addressType : prepAddressType;
+        const effTrack = overrides?.programmeTrack !== undefined ? overrides.programmeTrack : prepTrack;
+        const params = new URLSearchParams();
+        if (effProfile) params.set('profileType', effProfile);
+        if (effAddress) params.set('addressType', effAddress);
+        if (effTrack) params.set('programmeTrack', effTrack);
+        const queryStr = params.toString() ? `?${params.toString()}` : '';
+        const data = await apiGet<DossierResponse>(`/api/admin/partnerships/brokers/${brokerId}${queryStr}`, adminToken);
+        setDossier(data);
+        setTargetSimpleStatus(
+          data.simpleStatus || mapLifecycleToSimpleStatus(data.intelligence.lifecycle_state, data.hasLivePublicLink)
+        );
+        setExpectedResponseDate(data.intelligence.follow_up_date || '');
+        setNextAction(data.intelligence.recommended_next_action || '');
+        if (data.affiliateLink) {
+          setAffForm({
+            applicantType: data.affiliateLink.applicantType || 'corporate',
+            approvalStatus: data.affiliateLink.approvalStatus || 'pending',
+            referralUrl: data.affiliateLink.referralUrl || '',
+            enabled: Boolean(data.affiliateLink.enabled),
+            externalAffiliateId: data.affiliateLink.externalAffiliateId || '',
+            restrictionsNote: data.affiliateLink.restrictionsNote || '',
+          });
+        }
+        setEditForm({
+          has_affiliate_programme: data.intelligence.has_affiliate_programme,
+          programme_name: data.intelligence.programme_name,
+          programme_type: data.intelligence.programme_type || 'direct_portal',
+          affiliate_network_id: data.intelligence.affiliate_network_id ? String(data.intelligence.affiliate_network_id) : '',
+          tracking_platform_name: data.intelligence.tracking_platform_name || '',
+          ib_programme_url: data.intelligence.ib_programme_url || '',
+          ib_accepts_publishers: data.intelligence.ib_accepts_publishers || 'research_pending',
+          affiliate_registration_url: data.intelligence.affiliate_registration_url,
+          partner_portal_url: data.intelligence.partner_portal_url,
+          terms_url: data.intelligence.terms_url,
+          contact_email: data.intelligence.contact_email,
+          corporate_eligibility_status: data.intelligence.corporate_eligibility_status,
+          topquest_eligibility_assessment: data.intelligence.topquest_eligibility_assessment,
+          individual_eligibility_status: data.intelligence.individual_eligibility_status,
+          preferred_applicant_type: data.intelligence.preferred_applicant_type,
+          priority_override: data.intelligence.priority_override || '',
+          advertised_commission_summary: data.intelligence.advertised_commission_summary,
+          recommended_next_action: data.intelligence.recommended_next_action,
+          follow_up_date: data.intelligence.follow_up_date || '',
+          research_limitations: data.intelligence.research_limitations,
         });
+      } catch (err: any) {
+        onNotify('err', err?.message || 'Failed to load broker partnership dossier.');
+      } finally {
+        setLoading(false);
       }
-      setEditForm({
-        has_affiliate_programme: data.intelligence.has_affiliate_programme,
-        programme_name: data.intelligence.programme_name,
-        affiliate_registration_url: data.intelligence.affiliate_registration_url,
-        partner_portal_url: data.intelligence.partner_portal_url,
-        terms_url: data.intelligence.terms_url,
-        contact_email: data.intelligence.contact_email,
-        corporate_eligibility_status: data.intelligence.corporate_eligibility_status,
-        topquest_eligibility_assessment: data.intelligence.topquest_eligibility_assessment,
-        individual_eligibility_status: data.intelligence.individual_eligibility_status,
-        preferred_applicant_type: data.intelligence.preferred_applicant_type,
-        priority_override: data.intelligence.priority_override || '',
-        advertised_commission_summary: data.intelligence.advertised_commission_summary,
-        recommended_next_action: data.intelligence.recommended_next_action,
-        follow_up_date: data.intelligence.follow_up_date || '',
-        research_limitations: data.intelligence.research_limitations,
-      });
-    } catch (err: any) {
-      onNotify('err', err?.message || 'Failed to load broker partnership dossier.');
-    } finally {
-      setLoading(false);
-    }
-  }, [brokerId, adminToken, onNotify]);
+    },
+    [brokerId, adminToken, onNotify, prepProfileType, prepAddressType, prepTrack]
+  );
 
   useEffect(() => {
     loadDossier();
@@ -271,9 +322,20 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
       `YOUR MARKET GATEWAY — PRIVATE APPLICATION PREPARATION WORKSHEET`,
       `Generated: ${pkg.generatedAt}`,
       `Broker: ${pkg.brokerName} (${pkg.brokerSlug})`,
-      `Programme: ${pkg.programmeName}`,
+      `Programme: ${pkg.programmeName} (${pkg.programmeTypeLabel})`,
+      `Selected Track: ${pkg.selectedProgrammeTrack.toUpperCase()}`,
       `Official Registration URL: ${pkg.officialRegistrationUrl || 'Direct confirmation required'}`,
+      `Selected Applicant Profile: ${pkg.selectedApplicantType.toUpperCase()} (${pkg.selectedProfileSummary.profileName})`,
       `Recommended Structure: ${pkg.recommendedApplicantType.toUpperCase()}`,
+      `Selected Business Address (${pkg.selectedAddressLabel}): ${pkg.selectedAddressValue || '[Owner input required]'}`,
+      ...(pkg.savedAddresses.registered ? [`  - Registered Office: ${pkg.savedAddresses.registered}`] : []),
+      ...(pkg.savedAddresses.correspondence ? [`  - Correspondence: ${pkg.savedAddresses.correspondence}`] : []),
+      ...(pkg.savedAddresses.courier ? [`  - Courier / Delivery: ${pkg.savedAddresses.courier}`] : []),
+      ...(pkg.reusableNetworkAccount
+        ? [
+            `Reusable Network Account: ${pkg.reusableNetworkAccount.networkName} / ${pkg.reusableNetworkAccount.accountName} (${pkg.reusableNetworkAccount.accountStatus}) — ${pkg.reusableNetworkAccount.reusabilityNotes}`,
+          ]
+        : []),
       `Duplicate Registration Guard: ${pkg.duplicateRegistrationBlocked ? 'BLOCKED — EXISTING RELATIONSHIP PRESENT' : 'Clear'}`,
       ``,
       `--- SUGGESTED FORM FIELDS ---`,
@@ -295,7 +357,21 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ymg-application-prep-${pkg.brokerSlug}.txt`;
+    a.download = `ymg-application-prep-${pkg.brokerSlug}-${pkg.selectedApplicantType}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const downloadPortableJson = () => {
+    if (!dossier || !dossier.applicationPackage) return;
+    const pkg = dossier.applicationPackage;
+    const blob = new Blob([JSON.stringify(pkg.portableAssistantPackage, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ymg-assisted-application-${pkg.brokerSlug}-${pkg.selectedApplicantType}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -381,12 +457,29 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
     }
   };
 
+  const handleSaveEvidenceEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEvidenceId) return;
+    setSubmitting(true);
+    try {
+      await apiSend(`/api/admin/partnerships/evidence/${editingEvidenceId}`, 'PATCH', editEvForm, adminToken);
+      onNotify('ok', 'Partnership evidence record updated.');
+      setEditingEvidenceId(null);
+      await loadDossier();
+    } catch (err: any) {
+      onNotify('err', err?.message || 'Failed to update evidence record.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSaveIntel = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     try {
       const payload = {
         ...editForm,
+        affiliate_network_id: editForm.affiliate_network_id ? Number(editForm.affiliate_network_id) : null,
         priority_override: editForm.priority_override || null,
         follow_up_date: editForm.follow_up_date || null,
       };
@@ -492,6 +585,15 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+            {pkg && ['super_admin', 'commercial', 'compliance'].includes(adminRole) && (
+              <button
+                type="button"
+                onClick={() => setShowApplyModal(true)}
+                className="inline-flex items-center gap-1.5 bg-[#C4A269] text-[#0F1B2D] font-semibold px-4 py-2.5 hover:bg-[#b59258] transition-colors cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" /> Apply for Partnership
+              </button>
+            )}
             <div className="border border-[#E6E2DA] bg-[#F8F7F3] px-3 py-2 text-right">
               <p className="text-[10px] uppercase text-[#5B6472]">Priority Score</p>
               <p className="text-sm font-semibold text-[#0F1B2D] tabular-nums">
@@ -510,6 +612,18 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
             </div>
           </div>
         </div>
+
+        {showApplyModal && pkg && (
+          <ApplyPartnershipModal
+            brokerId={brokerId}
+            brokerName={broker.name}
+            adminToken={adminToken}
+            initialPackage={pkg}
+            onClose={() => setShowApplyModal(false)}
+            onRecorded={() => loadDossier()}
+            onNotify={onNotify}
+          />
+        )}
 
         {/* Duplicate Protection Alert */}
         {pkg?.duplicateRegistrationBlocked && (
@@ -1189,33 +1303,157 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
                   </div>
                 </form>
               )}
-              <div className="divide-y divide-[#EEEAE2] text-xs max-h-72 overflow-y-auto">
-                {evidence.map((ev) => (
-                  <div key={ev.id} className="py-2.5 space-y-1">
-                    <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#5B6472]">
-                      <span>{ev.source_type.replace(/_/g, ' ')}</span>
-                      <span>
-                        {ev.verification_date} · {ev.status}
-                      </span>
+              <div className="divide-y divide-[#EEEAE2] text-xs max-h-80 overflow-y-auto">
+                {evidence.map((ev) => {
+                  const isEditingThis = editingEvidenceId === ev.id;
+                  return (
+                    <div key={ev.id} className="py-2.5 space-y-1">
+                      {isEditingThis ? (
+                        <form onSubmit={handleSaveEvidenceEdit} className="p-2.5 bg-[#FAF9F5] border border-[#D7D2C8] space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={editEvForm.source_type}
+                              onChange={(e) => setEditEvForm({ ...editEvForm, source_type: e.target.value })}
+                              className="border border-[#D7D2C8] bg-white px-2 py-1"
+                            >
+                              <option value="official_affiliate_page">official affiliate page</option>
+                              <option value="official_ib_page">official ib page</option>
+                              <option value="official_terms">official terms</option>
+                              <option value="affiliate_network_listing">affiliate network listing</option>
+                              <option value="direct_broker_email">direct broker email</option>
+                              <option value="owner_supplied">owner supplied</option>
+                            </select>
+                            <select
+                              value={editEvForm.status}
+                              onChange={(e) => setEditEvForm({ ...editEvForm, status: e.target.value })}
+                              className="border border-[#D7D2C8] bg-white px-2 py-1"
+                            >
+                              <option value="verified">verified</option>
+                              <option value="needs_reverification">needs reverification</option>
+                              <option value="superseded">superseded</option>
+                            </select>
+                          </div>
+                          <input
+                            required
+                            type="url"
+                            value={editEvForm.source_url}
+                            onChange={(e) => setEditEvForm({ ...editEvForm, source_url: e.target.value })}
+                            className="w-full border border-[#D7D2C8] bg-white px-2 py-1"
+                          />
+                          <textarea
+                            required
+                            rows={2}
+                            value={editEvForm.verified_fact}
+                            onChange={(e) => setEditEvForm({ ...editEvForm, verified_fact: e.target.value })}
+                            className="w-full border border-[#D7D2C8] bg-white px-2 py-1"
+                          />
+                          <div className="flex gap-2">
+                            <button type="submit" disabled={submitting} className="bg-[#0F1B2D] text-white px-2.5 py-1 font-mono cursor-pointer">
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingEvidenceId(null)}
+                              className="border border-[#D7D2C8] px-2.5 py-1 font-mono cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[#5B6472]">
+                            <span>{ev.source_type.replace(/_/g, ' ')}</span>
+                            <div className="flex items-center gap-2">
+                              <span>
+                                {ev.verification_date} · {ev.status}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEvidenceId(ev.id);
+                                  setEditEvForm({
+                                    source_type: ev.source_type,
+                                    source_url: ev.source_url,
+                                    source_title: ev.source_title || '',
+                                    verified_fact: ev.verified_fact,
+                                    confidence: ev.confidence || 'high',
+                                    status: ev.status || 'verified',
+                                  });
+                                }}
+                                className="inline-flex items-center gap-0.5 text-[#1A4B84] hover:underline cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" /> Edit
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-[#2C3545]">{ev.verified_fact}</p>
+                          {safeHttpHref(ev.source_url) ? (
+                            <a
+                              href={safeHttpHref(ev.source_url)!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#1A4B84] hover:underline break-all"
+                            >
+                              <ExternalLink className="w-3 h-3 shrink-0" /> {ev.source_url}
+                            </a>
+                          ) : (
+                            <span className="text-[#5B6472] break-all">{ev.source_url}</span>
+                          )}
+                        </>
+                      )}
                     </div>
-                    <p className="text-[#2C3545]">{ev.verified_fact}</p>
-                    {safeHttpHref(ev.source_url) ? (
-                      <a
-                        href={safeHttpHref(ev.source_url)!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[#1A4B84] hover:underline break-all"
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Synced Impact.com Records for this Broker (if any) */}
+          {dossier.impactSyncRecords && dossier.impactSyncRecords.length > 0 && (
+            <div className="bg-white border border-[#D7D2C8] p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="font-serif text-lg text-[#0F1B2D]">
+                  Synced Impact.com Records ({dossier.impactSyncRecords.length})
+                </h3>
+                <span className="font-mono text-[10px] uppercase text-[#5B6472]">
+                  Draft / Reference Only — Never Auto-Published
+                </span>
+              </div>
+              <div className="divide-y divide-[#EEEAE2]">
+                {dossier.impactSyncRecords.map((rec) => (
+                  <div key={rec.id} className="py-2.5 flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-[#0F1B2D]">
+                        {rec.external_name}{' '}
+                        <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 border border-[#D7D2C8] bg-[#FAF9F5] ml-1">
+                          {rec.record_type.replace('_', ' ')} · {rec.status} · {rec.synced_mode}
+                        </span>
+                      </p>
+                      {rec.commercial_terms_summary && <p className="text-[#4A5568]">{rec.commercial_terms_summary}</p>}
+                      {rec.tracking_link_url && (
+                        <p className="font-mono text-[11px] text-[#1A4B84] break-all">
+                          Draft Link: {rec.tracking_link_url}
+                        </p>
+                      )}
+                    </div>
+                    {rec.tracking_link_url && ['super_admin', 'commercial'].includes(adminRole) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAffForm((prev) => ({ ...prev, referralUrl: rec.tracking_link_url }));
+                          onNotify('ok', 'Draft Impact.com link loaded into the Affiliate Link form above. Review and save explicitly to publish.');
+                        }}
+                        className="border border-[#0F1B2D] px-2.5 py-1 font-mono text-[11px] text-[#0F1B2D] hover:bg-[#0F1B2D] hover:text-white cursor-pointer"
                       >
-                        <ExternalLink className="w-3 h-3 shrink-0" /> {ev.source_url}
-                      </a>
-                    ) : (
-                      <span className="text-[#5B6472] break-all">{ev.source_url}</span>
+                        Load Draft URL into Form
+                      </button>
                     )}
                   </div>
                 ))}
               </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -1235,11 +1473,26 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => copyText('full-pkg', JSON.stringify(pkg, null, 2))}
+                  onClick={() => copyText('assistant-prompt', pkg.portableAssistantPackage.assistantPromptText)}
+                  className="inline-flex items-center gap-1.5 border border-[#0F1B2D] bg-[#FAF9F5] px-3 py-1.5 text-xs font-mono text-[#0F1B2D] hover:bg-[#F3F1EC] cursor-pointer"
+                >
+                  {copiedKey === 'assistant-prompt' ? <Check className="w-3.5 h-3.5 text-[#146C43]" /> : <Bot className="w-3.5 h-3.5" />}
+                  Copy ChatGPT Work Prompt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copyText('portable-pkg', JSON.stringify(pkg.portableAssistantPackage, null, 2))}
                   className="inline-flex items-center gap-1.5 border border-[#D7D2C8] px-3 py-1.5 text-xs font-mono text-[#0F1B2D] hover:bg-[#F3F1EC] cursor-pointer"
                 >
-                  {copiedKey === 'full-pkg' ? <Check className="w-3.5 h-3.5 text-[#146C43]" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-                  Copy JSON
+                  {copiedKey === 'portable-pkg' ? <Check className="w-3.5 h-3.5 text-[#146C43]" /> : <FileJson className="w-3.5 h-3.5" />}
+                  Copy Portable JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadPortableJson}
+                  className="inline-flex items-center gap-1.5 border border-[#D7D2C8] px-3 py-1.5 text-xs font-mono text-[#0F1B2D] hover:bg-[#F3F1EC] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> Portable JSON
                 </button>
                 <button
                   type="button"
@@ -1250,6 +1503,78 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
                 </button>
               </div>
             </div>
+
+            {/* Phase 4B Explicit Corporate/Individual, Address & Track Selectors */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4 p-3.5 bg-[#FAF9F5] border border-[#E6E2DA] text-xs">
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">Applicant Profile</label>
+                <select
+                  value={prepProfileType || pkg.selectedApplicantType}
+                  onChange={(e) => {
+                    const next = e.target.value as 'corporate' | 'individual';
+                    setPrepProfileType(next);
+                    loadDossier({ profileType: next });
+                  }}
+                  className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                >
+                  <option value="corporate">Corporate (Topquest Limited — UK)</option>
+                  <option value="individual">Individual (Founder / Personal)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">Business Address Selection</label>
+                <select
+                  value={prepAddressType || pkg.selectedAddressType}
+                  onChange={(e) => {
+                    const next = e.target.value as AddressType;
+                    setPrepAddressType(next);
+                    loadDossier({ addressType: next });
+                  }}
+                  className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                >
+                  {ADDRESS_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {ADDRESS_TYPE_LABELS[t]}
+                      {pkg.savedAddresses[t] ? '' : ' (not saved)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">Programme Track</label>
+                <select
+                  value={prepTrack || pkg.selectedProgrammeTrack}
+                  onChange={(e) => {
+                    const next = e.target.value as 'affiliate' | 'shared_network' | 'ib';
+                    setPrepTrack(next);
+                    loadDossier({ programmeTrack: next });
+                  }}
+                  className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                >
+                  {pkg.availableProgrammeTracks.map((t) => (
+                    <option key={t.track} value={t.track}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {pkg.reusableNetworkAccount && (
+              <div
+                className={`mb-4 p-3 border text-xs ${
+                  pkg.reusableNetworkAccount.reusabilityConfirmed
+                    ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#14532D]'
+                    : 'bg-[#FFFBEB] border-[#FDE68A] text-[#78350F]'
+                }`}
+              >
+                <p className="font-mono text-[10px] uppercase font-semibold">
+                  Network Publisher Account: {pkg.reusableNetworkAccount.networkName} — {pkg.reusableNetworkAccount.accountName} (
+                  {pkg.reusableNetworkAccount.accountStatus.replace(/_/g, ' ')})
+                </p>
+                <p className="mt-1">{pkg.reusableNetworkAccount.reusabilityNotes}</p>
+              </div>
+            )}
 
             <div className="divide-y divide-[#EEEAE2] border border-[#E6E2DA]">
               {pkg.suggestedFormFields.map((field) => (
@@ -1521,6 +1846,44 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Programme Name</label>
+              <input
+                value={editForm.programme_name || ''}
+                onChange={(e) => setEditForm({ ...editForm, programme_name: e.target.value })}
+                placeholder="e.g. Pepperstone Partners (via impact.com)"
+                className="w-full border border-[#D7D2C8] px-2.5 py-2"
+              />
+            </div>
+            <div>
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Programme Classification</label>
+              <select
+                value={editForm.programme_type || 'direct_portal'}
+                onChange={(e) => setEditForm({ ...editForm, programme_type: e.target.value as ProgrammeType })}
+                className="w-full border border-[#D7D2C8] bg-white px-2.5 py-2"
+              >
+                {PROGRAMME_TYPES.map((pt) => (
+                  <option key={pt} value={pt}>
+                    {PROGRAMME_TYPE_LABELS[pt]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Affiliate Network Association</label>
+              <select
+                value={editForm.affiliate_network_id || ''}
+                onChange={(e) => setEditForm({ ...editForm, affiliate_network_id: e.target.value })}
+                className="w-full border border-[#D7D2C8] bg-white px-2.5 py-2"
+              >
+                <option value="">Direct Broker / None</option>
+                {(dossier.availableNetworks || []).map((n) => (
+                  <option key={n.id} value={String(n.id)}>
+                    {n.name} ({n.network_type.replace(/_/g, ' ')})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
               <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Programme Availability</label>
               <select
                 value={editForm.has_affiliate_programme || ''}
@@ -1577,6 +1940,29 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
               </select>
             </div>
             <div>
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">IB Accepts Publishers?</label>
+              <select
+                value={editForm.ib_accepts_publishers || 'research_pending'}
+                onChange={(e) => setEditForm({ ...editForm, ib_accepts_publishers: e.target.value })}
+                className="w-full border border-[#D7D2C8] bg-white px-2.5 py-2"
+              >
+                {ELIGIBILITY_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {ELIGIBILITY_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Tracking Platform (e.g. Cellxpert)</label>
+              <input
+                value={editForm.tracking_platform_name || ''}
+                onChange={(e) => setEditForm({ ...editForm, tracking_platform_name: e.target.value })}
+                placeholder="e.g. Cellxpert, MyAffiliates, impact.com"
+                className="w-full border border-[#D7D2C8] px-2.5 py-2"
+              />
+            </div>
+            <div>
               <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Owner Priority Override</label>
               <select
                 value={editForm.priority_override || ''}
@@ -1601,6 +1987,14 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
               />
             </div>
             <div>
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Partner Desk Email</label>
+              <input
+                value={editForm.contact_email || ''}
+                onChange={(e) => setEditForm({ ...editForm, contact_email: e.target.value })}
+                className="w-full border border-[#D7D2C8] px-2.5 py-2"
+              />
+            </div>
+            <div>
               <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Official Registration URL</label>
               <input
                 value={editForm.affiliate_registration_url || ''}
@@ -1617,10 +2011,18 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
               />
             </div>
             <div>
-              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Partner Desk Email</label>
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">IB Programme URL (if separate)</label>
               <input
-                value={editForm.contact_email || ''}
-                onChange={(e) => setEditForm({ ...editForm, contact_email: e.target.value })}
+                value={editForm.ib_programme_url || ''}
+                onChange={(e) => setEditForm({ ...editForm, ib_programme_url: e.target.value })}
+                className="w-full border border-[#D7D2C8] px-2.5 py-2"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Terms &amp; Conditions URL</label>
+              <input
+                value={editForm.terms_url || ''}
+                onChange={(e) => setEditForm({ ...editForm, terms_url: e.target.value })}
                 className="w-full border border-[#D7D2C8] px-2.5 py-2"
               />
             </div>
@@ -1641,6 +2043,16 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
             <input
               value={editForm.recommended_next_action || ''}
               onChange={(e) => setEditForm({ ...editForm, recommended_next_action: e.target.value })}
+              className="w-full border border-[#D7D2C8] px-2.5 py-2"
+            />
+          </div>
+
+          <div>
+            <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Research Limitations &amp; Caveats</label>
+            <textarea
+              rows={2}
+              value={editForm.research_limitations || ''}
+              onChange={(e) => setEditForm({ ...editForm, research_limitations: e.target.value })}
               className="w-full border border-[#D7D2C8] px-2.5 py-2"
             />
           </div>

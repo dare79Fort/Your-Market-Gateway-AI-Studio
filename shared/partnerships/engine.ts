@@ -3,17 +3,24 @@
 // intelligent application preparation packages, and broker-specific enquiry emails.
 
 import {
+  ADDRESS_TYPE_LABELS,
   LIFECYCLE_STATES,
+  NETWORK_TYPE_LABELS,
+  PROGRAMME_TYPE_LABELS,
   SIMPLE_TO_CANONICAL_LIFECYCLE,
+  type AddressType,
   type AffiliateNetworkRecord,
   type ApplicationPreparationPackage,
   type AutomationReadiness,
   type BrokerAffiliateIntelligenceRecord,
   type BrokerPartnershipRecord,
   type MarketingChannelRecord,
+  type NetworkPublisherAccountRecord,
   type PartnerProfileRecord,
   type PartnershipLifecycleState,
+  type PortableAssistantPackage,
   type PriorityTier,
+  type ProgrammeType,
 } from './types.ts';
 
 export function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
@@ -213,11 +220,14 @@ export function computePartnershipPriority(params: {
 
 export function computeProfileMissingFields(profile: PartnerProfileRecord): string[] {
   const missing: string[] = [];
+  const hasAnyAddress = Boolean(
+    (profile.registered_address || '').trim() || (profile.correspondence_address || '').trim()
+  );
   if (profile.profile_type === 'corporate') {
     if (!profile.legal_entity_name.trim()) missing.push('Registered company name');
     if (!profile.company_registration_number.trim()) missing.push('UK Companies House registration number');
     if (!profile.country_of_incorporation_or_residence.trim()) missing.push('Country of incorporation');
-    if (!profile.registered_address.trim()) missing.push('Registered business address');
+    if (!profile.registered_address.trim()) missing.push('Registered office address');
     if (!profile.authorised_representative.trim()) missing.push('Authorised representative / director full name');
     if (!profile.business_email.trim()) missing.push('Official corporate partnerships email');
     if (!profile.business_phone.trim()) missing.push('Business contact phone number');
@@ -226,12 +236,27 @@ export function computeProfileMissingFields(profile: PartnerProfileRecord): stri
   } else {
     if (!profile.legal_entity_name.trim()) missing.push('Applicant full legal name');
     if (!profile.country_of_incorporation_or_residence.trim()) missing.push('Country of residence');
+    if (!hasAnyAddress) missing.push('Residential / correspondence address');
     if (!profile.business_email.trim()) missing.push('Contact email address');
     if (!profile.business_phone.trim()) missing.push('Contact telephone number');
     if (!profile.primary_website.trim()) missing.push('Primary website URL');
     if (!profile.professional_background.trim()) missing.push('Professional background summary');
   }
   return missing;
+}
+
+export function resolveProgrammeType(
+  intel: BrokerAffiliateIntelligenceRecord,
+  network?: AffiliateNetworkRecord | null
+): ProgrammeType {
+  if (intel.programme_type && intel.programme_type in PROGRAMME_TYPE_LABELS) {
+    return intel.programme_type;
+  }
+  if (intel.has_affiliate_programme === 'confirmed_unavailable') return 'unavailable';
+  if (network?.network_type === 'shared_network') return 'shared_network';
+  if (network?.network_type === 'tracking_platform') return 'tracking_platform';
+  if (network?.network_type === 'group_hub') return 'group_hub';
+  return 'direct_portal';
 }
 
 export function buildApplicationPackage(params: {
@@ -242,8 +267,24 @@ export function buildApplicationPackage(params: {
   channels: MarketingChannelRecord[];
   existingRelationships: BrokerPartnershipRecord[];
   network?: AffiliateNetworkRecord | null;
+  publisherAccounts?: NetworkPublisherAccountRecord[];
+  selectedProfileType?: 'corporate' | 'individual';
+  selectedAddressType?: AddressType;
+  selectedProgrammeTrack?: 'affiliate' | 'shared_network' | 'ib';
 }): ApplicationPreparationPackage {
-  const { intel, brokerName, brokerSlug, profiles, channels, existingRelationships, network } = params;
+  const {
+    intel,
+    brokerName,
+    brokerSlug,
+    profiles,
+    channels,
+    existingRelationships,
+    network,
+    publisherAccounts = [],
+    selectedProfileType,
+    selectedAddressType,
+    selectedProgrammeTrack,
+  } = params;
 
   const corporateProfile =
     profiles.find((p) => p.profile_type === 'corporate' && p.is_preferred === 1) ||
@@ -305,23 +346,161 @@ export function buildApplicationPackage(params: {
       `Corporate registration under Topquest Limited is preferred pending direct confirmation of UK publisher eligibility from ${brokerName}.`;
   }
 
-  const activeProfile =
-    recommendedType === 'individual'
-      ? individualProfile
-      : recommendedType === 'corporate'
-        ? corporateProfile
-        : existingRecords[0]?.applicant_type === 'individual'
-          ? individualProfile || corporateProfile
-          : corporateProfile;
+  // Respect explicit Corporate / Individual profile choice from the owner
+  const effectiveProfileType: 'corporate' | 'individual' =
+    selectedProfileType === 'individual'
+      ? 'individual'
+      : selectedProfileType === 'corporate'
+        ? 'corporate'
+        : recommendedType === 'individual'
+          ? 'individual'
+          : recommendedType === 'review_existing' && existingRecords[0]?.applicant_type === 'individual'
+            ? 'individual'
+            : 'corporate';
 
-  const approvedChannels = channels.filter((c) => c.is_approved_for_applications === 1);
-  const channelNamesList = approvedChannels.map((c) => `${c.name}${c.official_url ? ` (${c.official_url})` : ''}`).join('; ');
+  const activeProfile =
+    effectiveProfileType === 'individual'
+      ? individualProfile || corporateProfile
+      : corporateProfile || individualProfile;
+
+  // Resolve separate saved addresses (Registered Office, Correspondence, Courier)
+  const savedAddresses = {
+    registered: (activeProfile?.registered_address || '').trim(),
+    correspondence: (activeProfile?.correspondence_address || '').trim(),
+    courier: (activeProfile?.courier_address || '').trim(),
+  };
+
+  const resolvedAddressType: AddressType =
+    selectedAddressType && selectedAddressType in ADDRESS_TYPE_LABELS
+      ? selectedAddressType
+      : activeProfile?.default_address_type && activeProfile.default_address_type in ADDRESS_TYPE_LABELS
+        ? activeProfile.default_address_type
+        : 'registered';
+
+  const selectedAddressLabel = ADDRESS_TYPE_LABELS[resolvedAddressType];
+  const rawChosenAddress = savedAddresses[resolvedAddressType];
+  const fallbackAddress =
+    rawChosenAddress || savedAddresses.registered || savedAddresses.correspondence || savedAddresses.courier || '';
+  const selectedAddressValue = rawChosenAddress || fallbackAddress;
+
+  // Exclude archived channels & include only active approved channels
+  const approvedChannels = channels.filter(
+    (c) => c.is_approved_for_applications === 1 && (c.is_archived ?? 0) === 0
+  );
+  const channelNamesList = approvedChannels
+    .map((c) => `${c.name}${c.official_url ? ` (${c.official_url})` : ''}`)
+    .join('; ');
 
   const profileMissing = activeProfile ? computeProfileMissingFields(activeProfile) : ['No partner profile configured'];
 
+  // Programme classification & available tracks (Affiliate vs Shared Network vs IB)
+  const programmeType = resolveProgrammeType(intel, network);
+  const programmeTypeLabel = PROGRAMME_TYPE_LABELS[programmeType];
+
+  const availableProgrammeTracks: ApplicationPreparationPackage['availableProgrammeTracks'] = [];
+  if (network && network.network_type === 'shared_network') {
+    availableProgrammeTracks.push({
+      track: 'shared_network',
+      label: `Shared Affiliate Marketplace (${network.name})`,
+      url: network.publisher_registration_url || intel.partner_portal_url || intel.affiliate_registration_url || '',
+      eligibilityNote: `Managed via shared marketplace ${network.name}. Reuse existing publisher account where permitted instead of creating duplicate accounts.`,
+      caution:
+        brokerSlug === 'ig'
+          ? 'Reusability of the existing "Your Market Gateway" Impact.com account for IG requires direct confirmation inside the marketplace.'
+          : undefined,
+    });
+  }
+
+  const directAffiliateUrl =
+    effectiveProfileType === 'corporate'
+      ? intel.corporate_application_url || intel.affiliate_registration_url || intel.partner_portal_url || ''
+      : intel.individual_application_url || intel.affiliate_registration_url || intel.partner_portal_url || '';
+
+  if (directAffiliateUrl || intel.has_affiliate_programme !== 'confirmed_unavailable') {
+    availableProgrammeTracks.push({
+      track: 'affiliate',
+      label:
+        network && network.network_type === 'tracking_platform'
+          ? `Direct Broker Affiliate Portal (uses ${network.name} tracking tech — separate registration)`
+          : `${intel.programme_name || `${brokerName} Affiliate Programme`} (Direct Portal)`,
+      url: directAffiliateUrl,
+      eligibilityNote:
+        effectiveProfileType === 'corporate'
+          ? `Corporate eligibility: ${intel.corporate_eligibility_status.replace(/_/g, ' ')}`
+          : `Individual eligibility: ${intel.individual_eligibility_status.replace(/_/g, ' ')}`,
+    });
+  }
+
+  if (intel.ib_programme_url) {
+    const ibRestricted =
+      intel.ib_accepts_publishers === 'restricted' ||
+      intel.ib_accepts_publishers === 'confirmed_unavailable' ||
+      brokerSlug === 'ig';
+    availableProgrammeTracks.push({
+      track: 'ib',
+      label: `${brokerName} Introducing Broker (IB) Programme`,
+      url: intel.ib_programme_url,
+      eligibilityNote: ibRestricted
+        ? 'Restricted / institutional introducer programme — NOT automatically open to ordinary publisher websites.'
+        : 'Introducing Broker arrangement — confirm whether website publishers are accepted alongside or separately from affiliate CPA.',
+      caution: ibRestricted
+        ? `Caution: ${brokerName}'s IB programme is typically intended for regulated or institutional introducers rather than standard comparison/education publishers. Confirm eligibility before applying.`
+        : 'IB programmes may require different regulatory disclosures or trading-volume structures than standard affiliate programmes.',
+    });
+  }
+
+  const defaultTrack: 'affiliate' | 'shared_network' | 'ib' =
+    selectedProgrammeTrack && availableProgrammeTracks.some((t) => t.track === selectedProgrammeTrack)
+      ? selectedProgrammeTrack
+      : availableProgrammeTracks[0]?.track || 'affiliate';
+
+  const activeTrackObj = availableProgrammeTracks.find((t) => t.track === defaultTrack) || availableProgrammeTracks[0];
+  const resolvedPortalUrl =
+    activeTrackObj?.url ||
+    intel.affiliate_registration_url ||
+    intel.partner_portal_url ||
+    intel.ib_programme_url ||
+    '';
+
+  // Reusable shared network publisher account matching
+  let reusableNetworkAccount: ApplicationPreparationPackage['reusableNetworkAccount'] = null;
+  if (network && network.network_type === 'shared_network') {
+    const networkAccounts = publisherAccounts.filter((a) => a.affiliate_network_id === network.id);
+    const matchedAccount =
+      networkAccounts.find((a) => a.applicant_type === effectiveProfileType && a.is_default === 1) ||
+      networkAccounts.find((a) => a.applicant_type === effectiveProfileType) ||
+      networkAccounts.find((a) => a.is_default === 1) ||
+      networkAccounts[0];
+
+    if (matchedAccount) {
+      const ownershipUnverified = matchedAccount.applicant_type === 'unverified';
+      const brokerSpecificReusabilityConfirmed =
+        brokerSlug === 'ig' || ownershipUnverified ? false : matchedAccount.reusability_confirmed === 1;
+      const brokerSpecificReusabilityNotes =
+        brokerSlug === 'ig'
+          ? `Existing ${network.name} account "${matchedAccount.account_name}" is recorded (${matchedAccount.applicant_type} · ${matchedAccount.account_status.replace(/_/g, ' ')}), but legal ownership structure and marketplace reusability for IG have NOT been confirmed — verify inside Impact.com before assuming access.`
+          : ownershipUnverified || matchedAccount.reusability_confirmed !== 1
+            ? matchedAccount.reusability_notes ||
+              `Existing ${network.name} account "${matchedAccount.account_name}" is recorded, but legal ownership (corporate vs individual) and multi-broker marketplace eligibility have NOT yet been verified by the owner.`
+            : matchedAccount.reusability_notes ||
+              `Reusable ${network.name} publisher account (${matchedAccount.applicant_type}). Confirm brand-level terms inside ${network.name} rather than creating a duplicate publisher account.`;
+
+      reusableNetworkAccount = {
+        id: matchedAccount.id,
+        networkName: network.name,
+        accountName: matchedAccount.account_name,
+        applicantType: matchedAccount.applicant_type,
+        accountStatus: matchedAccount.account_status,
+        reusabilityConfirmed: brokerSpecificReusabilityConfirmed,
+        reusabilityNotes: brokerSpecificReusabilityNotes,
+        portalUrl: matchedAccount.portal_url || network.publisher_registration_url || 'https://app.impact.com',
+      };
+    }
+  }
+
   const baseAutomation = safeJsonParse<AutomationReadiness>(intel.automation_readiness_json, {
     automationEligible: false,
-    applicationUrl: intel.affiliate_registration_url || intel.partner_portal_url || '',
+    applicationUrl: resolvedPortalUrl,
     formFields: [],
     prerequisites: [],
     manualCheckpoints: [],
@@ -338,11 +517,18 @@ export function buildApplicationPackage(params: {
     return { value: trimmed, missing: false };
   };
 
-  const applicantEntity = valOrFlag(activeProfile?.legal_entity_name, recommendedType === 'individual' ? 'Full legal name' : 'Topquest Limited');
+  const applicantEntity = valOrFlag(
+    activeProfile?.legal_entity_name,
+    effectiveProfileType === 'individual' ? 'Full legal name' : 'Topquest Limited'
+  );
   const regNo = valOrFlag(activeProfile?.company_registration_number, 'UK Companies House number');
   const country = valOrFlag(activeProfile?.country_of_incorporation_or_residence, 'United Kingdom');
-  const repName = valOrFlag(activeProfile?.authorised_representative || activeProfile?.legal_entity_name, 'Authorised director / contact name');
-  const email = valOrFlag(activeProfile?.business_email, 'Corporate partnership email');
+  const chosenAddr = valOrFlag(selectedAddressValue, selectedAddressLabel);
+  const repName = valOrFlag(
+    activeProfile?.authorised_representative || activeProfile?.legal_entity_name,
+    'Authorised director / contact name'
+  );
+  const email = valOrFlag(activeProfile?.business_email, 'Partnership contact email');
   const phone = valOrFlag(activeProfile?.business_phone, 'Business contact telephone');
   const website = valOrFlag(activeProfile?.primary_website || 'https://yourmarketgateway.com', 'Primary website URL');
   const promoSummary = valOrFlag(
@@ -351,25 +537,47 @@ export function buildApplicationPackage(params: {
     'Intended promotional activities'
   );
 
+  const addressFieldNotes =
+    !rawChosenAddress && fallbackAddress
+      ? `Selected '${selectedAddressLabel}' is blank — fell back to saved address. Add a dedicated ${selectedAddressLabel.toLowerCase()} under Profiles & Channels if needed.`
+      : savedAddresses.correspondence && savedAddresses.correspondence !== savedAddresses.registered
+        ? `Using ${selectedAddressLabel}. Alternative saved addresses are also included in the portable JSON package.`
+        : undefined;
+
   const suggestedFormFields: ApplicationPreparationPackage['suggestedFormFields'] = [
     {
       fieldName: 'account_type',
       label: 'Partner Account Type',
       fieldType: 'select',
       required: true,
-      suggestedValue: recommendedType === 'individual' ? 'Individual' : 'Corporate / Company',
-      needsOwnerInput: recommendedType === 'review_existing',
-      notes: recommendedType === 'review_existing' ? 'Confirm whether extending existing account or opening corporate account.' : undefined,
+      suggestedValue: effectiveProfileType === 'individual' ? 'Individual' : 'Corporate / Company',
+      needsOwnerInput: duplicateRegistrationBlocked,
+      notes: duplicateRegistrationBlocked
+        ? 'Existing relationship detected — confirm whether extending existing account or opening corporate account.'
+        : `Selected via ${effectiveProfileType === 'corporate' ? 'Corporate' : 'Individual'} profile selector.`,
     },
+    ...(reusableNetworkAccount
+      ? [
+          {
+            fieldName: 'shared_network_publisher_account',
+            label: `${reusableNetworkAccount.networkName} Publisher Account`,
+            fieldType: 'text',
+            required: false,
+            suggestedValue: `${reusableNetworkAccount.accountName} (${reusableNetworkAccount.applicantType}, status: ${reusableNetworkAccount.accountStatus})`,
+            needsOwnerInput: !reusableNetworkAccount.reusabilityConfirmed,
+            notes: reusableNetworkAccount.reusabilityNotes,
+          },
+        ]
+      : []),
     {
       fieldName: 'company_or_applicant_name',
-      label: recommendedType === 'individual' ? 'Applicant Legal Name' : 'Registered Company Name',
+      label: effectiveProfileType === 'individual' ? 'Applicant Legal Name' : 'Registered Company Name',
       fieldType: 'text',
       required: true,
       suggestedValue: applicantEntity.value,
       needsOwnerInput: applicantEntity.missing,
     },
-    ...(recommendedType !== 'individual'
+    ...(effectiveProfileType === 'corporate'
       ? [
           {
             fieldName: 'company_registration_number',
@@ -389,6 +597,39 @@ export function buildApplicationPackage(params: {
       suggestedValue: country.value,
       needsOwnerInput: country.missing,
     },
+    {
+      fieldName: 'business_address',
+      label: selectedAddressLabel,
+      fieldType: 'textarea',
+      required: true,
+      suggestedValue: chosenAddr.value,
+      needsOwnerInput: chosenAddr.missing,
+      notes: addressFieldNotes,
+    },
+    ...(savedAddresses.correspondence && resolvedAddressType !== 'correspondence'
+      ? [
+          {
+            fieldName: 'correspondence_address',
+            label: 'Correspondence Address (Reference)',
+            fieldType: 'textarea',
+            required: false,
+            suggestedValue: savedAddresses.correspondence,
+            needsOwnerInput: false,
+          },
+        ]
+      : []),
+    ...(savedAddresses.courier && resolvedAddressType !== 'courier'
+      ? [
+          {
+            fieldName: 'courier_address',
+            label: 'Courier / Delivery Address (Reference)',
+            fieldType: 'textarea',
+            required: false,
+            suggestedValue: savedAddresses.courier,
+            needsOwnerInput: false,
+          },
+        ]
+      : []),
     {
       fieldName: 'contact_person',
       label: 'Authorised Representative / Primary Contact',
@@ -423,12 +664,12 @@ export function buildApplicationPackage(params: {
     },
     {
       fieldName: 'marketing_channels',
-      label: 'Approved Marketing Assets & Channels',
+      label: 'Approved Active Marketing Assets & Channels',
       fieldType: 'textarea',
       required: true,
       suggestedValue: channelNamesList || 'https://yourmarketgateway.com',
       needsOwnerInput: approvedChannels.length === 0,
-      notes: 'Do not claim unverified traffic volumes; state that Your Market Gateway is newly launched alongside Your Trade Mentor educational channels.',
+      notes: 'Only active, non-archived approved channels are included. Never claim unverified traffic volumes.',
     },
     {
       fieldName: 'promotional_method',
@@ -444,7 +685,7 @@ export function buildApplicationPackage(params: {
   const docsChecklist = [
     ...(requiredDocs.length > 0
       ? requiredDocs
-      : recommendedType === 'individual'
+      : effectiveProfileType === 'individual'
         ? ['Government-issued photo ID (Passport or Driving Licence)', 'Recent proof of UK residential address (within 3 months)']
         : [
             'Certificate of Incorporation (Topquest Limited, Companies House)',
@@ -456,13 +697,18 @@ export function buildApplicationPackage(params: {
   ];
 
   const missingInfoChecklist = [
-    ...profileMissing.map((m) => `Reusable profile incomplete: ${m}`),
-    ...(intel.contact_email ? [] : [`Partner desk email not publicly listed for ${brokerName} — verify via official website contact form.`]),
-    ...(intel.corporate_eligibility_status === 'direct_confirmation_required'
+    ...profileMissing.map((m) => `Reusable ${effectiveProfileType} profile missing: ${m}`),
+    ...(selectedAddressValue ? [] : [`Selected address (${selectedAddressLabel}) is blank — enter it under Profiles & Channels.`]),
+    ...(intel.contact_email ? [] : [`Partner desk email not publicly listed for ${brokerName} — check official portal contact form.`]),
+    ...(effectiveProfileType === 'corporate' && intel.corporate_eligibility_status === 'direct_confirmation_required'
       ? [`Confirm directly with ${brokerName} whether UK-registered company Topquest Limited is accepted.`]
       : []),
+    ...(reusableNetworkAccount && !reusableNetworkAccount.reusabilityConfirmed
+      ? [reusableNetworkAccount.reusabilityNotes]
+      : []),
+    ...(defaultTrack === 'ib' && activeTrackObj?.caution ? [activeTrackObj.caution] : []),
     ...(approvedChannels.some((c) => c.analytics_verified === 0)
-      ? ['Channel audience/traffic analytics are not yet verified — do not enter estimated traffic counts on broker forms.']
+      ? ['One or more marketing channels have unverified audience analytics — do not enter unverified traffic estimates on broker forms.']
       : []),
   ];
 
@@ -470,10 +716,10 @@ export function buildApplicationPackage(params: {
   if (intel.promotional_restrictions) restrictions.push(intel.promotional_restrictions);
   if (intel.financial_promotion_compliance_flag === 1) {
     restrictions.push(
-      'UK FSMA Section 21 / FCA Financial Promotions Flag: Qualified compliance review is required before displaying any public referral CTA or promotional material accessible to UK residents.'
+      'UK FSMA Section 21 / FCA Financial Promotions Flag: Review UK/regional financial promotion rules before enabling public referral links.'
     );
   }
-  restrictions.push('Affiliate account approval does NOT authorise public commercial activation on Your Market Gateway.');
+  restrictions.push('Affiliate account approval does NOT automatically publish public referral links on Your Market Gateway.');
 
   const ownerDecisions: string[] = [];
   if (duplicateRegistrationBlocked) {
@@ -482,26 +728,31 @@ export function buildApplicationPackage(params: {
     );
   } else {
     ownerDecisions.push(
-      `Confirm applicant structure (${recommendedType === 'corporate' ? 'Topquest Limited (Corporate)' : recommendedType === 'individual' ? 'Individual' : 'Review'}) before proceeding.`
+      `Confirm applicant profile (${effectiveProfileType === 'corporate' ? 'Corporate — Topquest Limited' : 'Individual'}) and address (${selectedAddressLabel}) before completing the external portal.`
     );
   }
-  if (network && network.network_type === 'shared_network') {
+  if (reusableNetworkAccount) {
     ownerDecisions.push(
-      `Decide whether to onboard via shared network ${network.name} (single publisher registration across multiple brands) or pursue direct onboarding.`
+      `Sign into existing ${reusableNetworkAccount.networkName} account "${reusableNetworkAccount.accountName}" instead of creating a duplicate publisher account.`
+    );
+  } else if (network && network.network_type === 'tracking_platform') {
+    ownerDecisions.push(
+      `${network.name} is a tracking technology provider, NOT a shared marketplace — register directly with ${brokerName}'s dedicated partner portal.`
     );
   }
-  ownerDecisions.push('Complete mandatory email verification, KYC/KYB identity checks, and contractual agreement acceptance directly on the official broker portal.');
-  ownerDecisions.push('Complete compliance review and explicit activation authorisation before any public link is enabled.');
+  ownerDecisions.push('Complete mandatory email verification, KYC/KYB uploads, and agreement acceptance directly on the official portal.');
+  ownerDecisions.push('Record the application date, confirmation reference, and status back in YMG after genuine submission.');
 
-  // Build tailored broker-specific enquiry email (NEVER generic!)
+  // Build tailored broker-specific enquiry email
   const existingNote = existingRecords[0];
   let emailPurpose: ApplicationPreparationPackage['enquiryEmailDraft']['purpose'] = 'corporate_eligibility_confirmation';
   let subject = '';
   let body = '';
 
+  const addressLine = selectedAddressValue ? `\n${selectedAddressLabel}: ${selectedAddressValue}` : '';
   const senderSig = `${activeProfile?.authorised_representative || '[Authorised Representative Name]'}\n${
-    activeProfile?.legal_entity_name || 'Topquest Limited'
-  } (United Kingdom)\nYour Market Gateway — https://yourmarketgateway.com\n${activeProfile?.business_email || '[Corporate Email]'}`;
+    activeProfile?.legal_entity_name || (effectiveProfileType === 'corporate' ? 'Topquest Limited' : '[Applicant Name]')
+  } (${activeProfile?.country_of_incorporation_or_residence || 'United Kingdom'})${addressLine}\nYour Market Gateway — https://yourmarketgateway.com\n${activeProfile?.business_email || '[Contact Email]'}`;
 
   if (existingNote) {
     emailPurpose = 'existing_account_extension';
@@ -512,7 +763,7 @@ export function buildApplicationPackage(params: {
 We currently hold an existing ${existingNote.applicant_type} partner relationship with ${brokerName}${refIdText}. Before taking any new registration steps — and strictly to avoid creating a duplicate account — we would appreciate your written confirmation on the following points:
 
 1. Account Status & Contracting Entity: Please confirm the current status of our existing partner account, the contracting ${brokerName} legal entity, and the commercial model currently applied.
-2. Adding Your Market Gateway (https://yourmarketgateway.com): We are launching Your Market Gateway, an independent financial broker research, regulatory comparison, and trading education platform operated by Topquest Limited (UK). Can our existing partner account support Your Market Gateway with dedicated, separate tracking links and campaign IDs?
+2. Adding Your Market Gateway (https://yourmarketgateway.com): We operate Your Market Gateway, an independent financial broker research, regulatory comparison, and trading education platform operated by Topquest Limited (UK). Can our existing partner account support Your Market Gateway with dedicated, separate tracking links and campaign IDs?
 3. ${
       existingNote.applicant_type === 'individual'
         ? 'Corporate Structure / Coexistence: As Your Market Gateway is operated by Topquest Limited (a UK-registered limited company), can the existing individual account be converted to a corporate account while preserving existing referrals and accrued entitlements, or may a separate corporate partner account coexist for Topquest Limited?'
@@ -542,18 +793,26 @@ ${senderSig}`;
       network && network.network_type === 'shared_network'
         ? 'network_or_application_follow_up'
         : 'corporate_eligibility_confirmation';
-    subject = `Corporate Publisher Partnership Enquiry (${intel.programme_name || `${brokerName} Partners`}) — Topquest Limited / Your Market Gateway`;
+    const profileLabelText =
+      effectiveProfileType === 'corporate'
+        ? 'Topquest Limited, a UK-registered limited company'
+        : `${activeProfile?.legal_entity_name || 'an individual UK publisher'} (Individual applicant)`;
+    subject = `${effectiveProfileType === 'corporate' ? 'Corporate' : 'Individual'} Publisher Partnership Enquiry (${intel.programme_name || `${brokerName} Partners`}) — Your Market Gateway`;
     body = `Dear ${brokerName} Partnerships Team,
 
-We are writing on behalf of Topquest Limited, a UK-registered limited company operating Your Market Gateway (https://yourmarketgateway.com) — an independent financial broker regulatory research, comparison, and trading calculator platform — alongside our established trading education brand, Your Trade Mentor.
+We are writing on behalf of ${profileLabelText} operating Your Market Gateway (https://yourmarketgateway.com) — an independent financial broker regulatory research, comparison, and trading calculator platform — alongside our established trading education brand, Your Trade Mentor.
 
-Ahead of submitting a formal corporate partner application${
-      network ? ` (we also note your programme presence via ${network.name})` : intel.affiliate_registration_url ? ` via ${intel.affiliate_registration_url}` : ''
+Ahead of completing our partner application${
+      network && network.network_type === 'shared_network'
+        ? ` via ${network.name}${reusableNetworkAccount ? ` (existing publisher account: "${reusableNetworkAccount.accountName}")` : ''}`
+        : resolvedPortalUrl
+          ? ` via ${resolvedPortalUrl}`
+          : ''
     }, could you please confirm:
 
-1. UK Corporate Publisher Eligibility: Does ${intel.programme_name || `${brokerName}'s partner programme`} accept UK-registered limited companies (Topquest Limited) operating independent broker comparison and educational websites?
+1. UK Publisher Eligibility: Does ${intel.programme_name || `${brokerName}'s partner programme`} accept ${effectiveProfileType === 'corporate' ? 'UK-registered limited companies (Topquest Limited)' : 'UK-based individual publishers'} operating independent broker comparison and educational websites?
 2. Contracting Legal Entities & Multi-Jurisdiction Coverage: Does a single partner agreement cover multiple ${brokerName} regulated entities (and separate client jurisdictions), or are separate regional partner agreements required?
-3. Commercial Structure & Multi-Channel Tracking: Which commission structures (${safeJsonParse<string[]>(intel.commercial_models_json, ['unconfirmed']).join(', ')}) are available for corporate publishers, and can separate tracking links/sub-campaigns be created across our approved educational channels?
+3. Commercial Structure & Multi-Channel Tracking: Which commission structures (${safeJsonParse<string[]>(intel.commercial_models_json, ['unconfirmed']).join(', ')}) are available, and can separate tracking links/sub-campaigns be created across our approved educational channels?
 4. Compliance & Financial Promotion Requirements: Please share the current Partner Terms & Conditions and any UK FCA / regional financial promotion approval requirements prior to publishing any referral links.
 
 Thank you for your assistance.
@@ -565,17 +824,147 @@ ${senderSig}`;
   const evidenceUrls = safeJsonParse<string[]>(intel.evidence_urls_json, []);
   const commercialModels = safeJsonParse<string[]>(intel.commercial_models_json, ['unconfirmed']);
 
+  const manualCheckpoints = [
+    'CAPTCHA / bot verification (never bypass)',
+    'Email verification link',
+    'Director & UBO KYC / Corporate KYB document upload on the official broker portal only',
+    'Formal owner review and acceptance of Partner Terms & Conditions',
+    'Explicit owner confirmation before clicking final Submit',
+  ];
+
+  const generatedAt = new Date().toISOString();
+  const promptFieldLines = suggestedFormFields
+    .map((f) => `- ${f.label}: ${f.suggestedValue}${f.needsOwnerInput ? ' [ASK OWNER BEFORE ENTERING]' : ''}`)
+    .join('\n');
+  const promptMissingLines =
+    missingInfoChecklist.length > 0
+      ? missingInfoChecklist.map((m) => `- ${m}`).join('\n')
+      : '- None identified in profile — verify any broker-specific custom questions directly with owner.';
+
+  const assistantPromptText = [
+    `ASSISTED BROKER PARTNER APPLICATION PACKAGE — ${brokerName.toUpperCase()}`,
+    `Generated by Your Market Gateway (Topquest Limited) at ${generatedAt}`,
+    ``,
+    `STRICT HUMAN-IN-THE-LOOP RULES:`,
+    `1. Help pre-fill ONLY standard non-sensitive business/publisher form fields on the official portal below.`,
+    `2. NEVER submit the final application, NEVER accept legal terms/contracts, NEVER solve/bypass CAPTCHAs, and NEVER invent unverified traffic statistics.`,
+    `3. STOP before final submission so the owner can review every field, verify email/KYC/KYB, and submit manually.`,
+    ``,
+    `TARGET PROGRAMME:`,
+    `- Broker: ${brokerName}`,
+    `- Programme: ${intel.programme_name || `${brokerName} Partner Programme`}`,
+    `- Classification: ${programmeTypeLabel}`,
+    `- Selected Track: ${activeTrackObj?.label || defaultTrack}`,
+    `- Official Portal URL: ${resolvedPortalUrl || '[Confirm official URL before proceeding]'}`,
+    ...(reusableNetworkAccount
+      ? [
+          `- Reusable Shared Network Account: ${reusableNetworkAccount.networkName} -> "${reusableNetworkAccount.accountName}" (${reusableNetworkAccount.applicantType}, status: ${reusableNetworkAccount.accountStatus})`,
+          `- Reusability Note: ${reusableNetworkAccount.reusabilityNotes}`,
+        ]
+      : []),
+    ``,
+    `SELECTED PROFILE & ADDRESS (${effectiveProfileType.toUpperCase()} / ${selectedAddressLabel.toUpperCase()}):`,
+    promptFieldLines,
+    ``,
+    `ITEMS REQUIRING OWNER INPUT / CONFIRMATION:`,
+    promptMissingLines,
+    ``,
+    `AFTER OWNER SUBMITS:`,
+    `- Record Application Date, Confirmation Reference, Status (Submitted / Under Review), and Next Follow-Up Action inside Your Market Gateway Admin Console.`,
+  ].join('\n');
+
+  const portableAssistantPackage: PortableAssistantPackage = {
+    schemaVersion: 'ymg-assisted-application-v1',
+    generatedAt,
+    intendedUse:
+      'Portable structured package for owner-supervised assisted completion in ChatGPT Work or another authorised browser assistant.',
+    ownerApprovalPolicy:
+      'Owner must explicitly review all populated fields, confirm missing items, complete KYC/KYB and legal terms acceptance, and authorise final submission.',
+    broker: {
+      brokerId: intel.broker_id,
+      brokerName,
+      brokerSlug,
+      programmeName: intel.programme_name || `${brokerName} Partner Programme`,
+      programmeType,
+      programmeTypeLabel,
+      selectedTrack: defaultTrack,
+      officialRegistrationUrl: resolvedPortalUrl,
+      partnerPortalUrl: intel.partner_portal_url || intel.affiliate_registration_url || '',
+      ibProgrammeUrl: intel.ib_programme_url || '',
+      networkName: network?.name || null,
+      networkClassification: network ? NETWORK_TYPE_LABELS[network.network_type] : null,
+    },
+    applicant: {
+      selectedProfileType: effectiveProfileType,
+      profileName: activeProfile?.profile_name || 'No profile selected',
+      legalEntityName: activeProfile?.legal_entity_name || '',
+      companyRegistrationNumber: effectiveProfileType === 'corporate' ? activeProfile?.company_registration_number || '' : '',
+      country: activeProfile?.country_of_incorporation_or_residence || '',
+      authorisedRepresentative: activeProfile?.authorised_representative || '',
+      businessEmail: activeProfile?.business_email || '',
+      businessPhone: activeProfile?.business_phone || '',
+      primaryWebsite: activeProfile?.primary_website || 'https://yourmarketgateway.com',
+      selectedAddressType: resolvedAddressType,
+      selectedAddressLabel,
+      selectedAddress: selectedAddressValue,
+      allAddresses: savedAddresses,
+    },
+    reusableNetworkAccount: reusableNetworkAccount
+      ? {
+          networkName: reusableNetworkAccount.networkName,
+          accountName: reusableNetworkAccount.accountName,
+          applicantType: reusableNetworkAccount.applicantType,
+          accountStatus: reusableNetworkAccount.accountStatus,
+          reusabilityConfirmed: reusableNetworkAccount.reusabilityConfirmed,
+          reusabilityNotes: reusableNetworkAccount.reusabilityNotes,
+          portalUrl: reusableNetworkAccount.portalUrl,
+        }
+      : null,
+    marketingChannels: approvedChannels.map((c) => ({
+      name: c.name,
+      channelType: c.channel_type,
+      url: c.official_url,
+      description: c.description,
+      audienceSizeVerified: c.audience_size_verified,
+      audienceGeographyVerified: c.audience_geography_verified,
+      analyticsVerified: c.analytics_verified === 1,
+    })),
+    fieldMap: suggestedFormFields.map((f) => ({
+      fieldName: f.fieldName,
+      label: f.label,
+      value: f.suggestedValue,
+      required: f.required,
+      needsOwnerInput: f.needsOwnerInput,
+      notes: f.notes,
+    })),
+    missingInformationOnly: missingInfoChecklist,
+    manualCheckpoints,
+    complianceCaveats: restrictions,
+    assistantPromptText,
+  };
+
   return {
-    generatedAt: new Date().toISOString(),
+    generatedAt,
     brokerId: intel.broker_id,
     brokerName,
     brokerSlug,
     programmeName: intel.programme_name || `${brokerName} Partner Programme`,
-    officialRegistrationUrl: intel.affiliate_registration_url || intel.corporate_application_url || intel.partner_portal_url || '',
+    programmeType,
+    programmeTypeLabel,
+    selectedProgrammeTrack: defaultTrack,
+    availableProgrammeTracks,
+    officialRegistrationUrl: resolvedPortalUrl,
     partnerPortalUrl: intel.partner_portal_url || intel.affiliate_registration_url || '',
+    ibProgrammeUrl: intel.ib_programme_url || '',
     recommendedApplicantType: recommendedType,
     recommendedApplicantReasoning: reasoning,
     alternativeApplicantType: alternativeType,
+    selectedApplicantType: effectiveProfileType,
+    selectedAddressType: resolvedAddressType,
+    selectedAddressLabel,
+    selectedAddressValue,
+    savedAddresses,
+    reusableNetworkAccount,
     duplicateRegistrationBlocked,
     existingRelationships: existingRecords.map((r) => ({
       id: r.id,
@@ -596,6 +985,8 @@ ${senderSig}`;
       name: c.name,
       url: c.official_url,
       analyticsVerified: c.analytics_verified === 1,
+      audienceSizeVerified: c.audience_size_verified,
+      audienceGeographyVerified: c.audience_geography_verified,
     })),
     suggestedFormFields,
     requiredDocumentsChecklist: docsChecklist,
@@ -616,11 +1007,11 @@ ${senderSig}`;
       intel.recommended_next_action ||
       (duplicateRegistrationBlocked
         ? 'Send existing-account extension & corporate clarification enquiry — do NOT submit duplicate registration.'
-        : 'Complete missing Topquest Limited profile fields, review package, and approve application or enquiry.'),
+        : 'Review selected profile & address, open the official portal, and record your submission in YMG.'),
     automationReadiness: {
       ...baseAutomation,
-      automationEligible: !duplicateRegistrationBlocked && intel.has_affiliate_programme === 'confirmed' && Boolean(intel.affiliate_registration_url),
-      applicationUrl: intel.affiliate_registration_url || intel.partner_portal_url || baseAutomation.applicationUrl,
+      automationEligible: !duplicateRegistrationBlocked && intel.has_affiliate_programme === 'confirmed' && Boolean(resolvedPortalUrl),
+      applicationUrl: resolvedPortalUrl || baseAutomation.applicationUrl,
       formFields: suggestedFormFields.map((f) => ({
         fieldName: f.fieldName,
         label: f.label,
@@ -630,23 +1021,18 @@ ${senderSig}`;
         notes: f.notes,
       })),
       prerequisites: [
-        'Owner completes missing fields in Topquest Limited corporate profile.',
+        `Owner confirms ${effectiveProfileType} profile and ${selectedAddressLabel}.`,
         'Owner explicitly approves application submission.',
         ...(duplicateRegistrationBlocked ? ['BLOCKED: Existing owner-supplied partnership must be clarified before any new registration.'] : []),
       ],
-      manualCheckpoints: [
-        'CAPTCHA / bot verification (never bypass)',
-        'Email verification link',
-        'Director & UBO KYC / Corporate KYB upload on official broker portal',
-        'Formal acceptance of broker Partner Terms & Conditions',
-        'Post-approval compliance & UK FSMA Section 21 review before commercial activation',
-      ],
+      manualCheckpoints,
       requiresCaptchaOrAntiBot: true,
       requiresEmailVerification: true,
       requiresManualKycOrKyb: true,
       requiresContractAcceptance: true,
       submissionConfirmationRequirement: 'Requires explicit owner sign-off and duplicate-check confirmation prior to execution.',
     },
+    portableAssistantPackage,
     enquiryEmailDraft: {
       recipientHint: intel.contact_email || intel.partnership_department_contact || `Partnerships desk via ${intel.partner_portal_url || intel.affiliate_registration_url || 'official broker website'}`,
       subject,

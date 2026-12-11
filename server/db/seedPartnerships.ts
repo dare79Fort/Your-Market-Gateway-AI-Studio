@@ -3529,6 +3529,55 @@ export function seedPartnershipsIfEmpty(db: Database.Database): void {
         ex.notes
       );
     }
+
+    // Phase 4B non-destructive operational defaults (INSERT OR IGNORE — never overwrites owner edits)
+    db.exec(`
+      UPDATE broker_affiliate_intelligence
+      SET programme_type = 'unavailable'
+      WHERE programme_type = 'direct_portal' AND has_affiliate_programme = 'confirmed_unavailable';
+
+      UPDATE broker_affiliate_intelligence
+      SET programme_type = 'shared_network'
+      WHERE programme_type = 'direct_portal'
+        AND affiliate_network_id IN (SELECT id FROM affiliate_networks WHERE network_type = 'shared_network');
+
+      UPDATE broker_affiliate_intelligence
+      SET programme_type = 'tracking_platform'
+      WHERE programme_type = 'direct_portal'
+        AND affiliate_network_id IN (SELECT id FROM affiliate_networks WHERE network_type = 'tracking_platform');
+
+      UPDATE broker_affiliate_intelligence
+      SET programme_type = 'group_hub'
+      WHERE programme_type = 'direct_portal'
+        AND affiliate_network_id IN (SELECT id FROM affiliate_networks WHERE network_type = 'group_hub');
+
+      UPDATE broker_affiliate_intelligence
+      SET ib_accepts_publishers = 'restricted'
+      WHERE ib_accepts_publishers = 'direct_confirmation_required'
+        AND broker_id = (SELECT id FROM brokers WHERE slug = 'ig');
+
+      INSERT OR IGNORE INTO network_publisher_accounts (
+        affiliate_network_id, slug, account_name, applicant_type, partner_profile_id,
+        account_identifier, account_status, reusability_confirmed, reusability_notes,
+        is_default, portal_url, last_verified_at, notes
+      )
+      SELECT
+        an.id,
+        'impact-your-market-gateway',
+        'Your Market Gateway',
+        'unverified',
+        NULL,
+        'Your Market Gateway (impact.com Media Partner)',
+        'pending_verification',
+        0,
+        'Website ownership verification (impact-site-verification meta tag) and Pepperstone application submission are confirmed by the owner. Legal ownership structure (corporate Topquest Limited vs individual) and marketplace reusability/eligibility for other broker programmes (including IG) have NOT yet been verified — confirm inside Impact.com and update this record once verified.',
+        1,
+        'https://app.impact.com',
+        date('now'),
+        'Operational finding recorded in Phase 4B. Pepperstone application submitted via this account (review up to 5 working days). Legal entity ownership and multi-broker marketplace eligibility remain pending owner verification.'
+      FROM affiliate_networks an
+      WHERE an.slug = 'impact-com';
+    `);
   });
 
   runSeed();

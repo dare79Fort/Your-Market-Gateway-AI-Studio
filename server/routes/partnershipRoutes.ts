@@ -7,20 +7,25 @@ import {
   recordAuditLog,
 } from '../services/security.ts';
 import {
+  ADDRESS_TYPES,
   COMMERCIAL_MODELS,
   ELIGIBILITY_STATUSES,
   LIFECYCLE_STATES,
   PRIORITY_TIERS,
   PROGRAMME_AVAILABILITY_STATUSES,
+  PROGRAMME_TYPES,
   SIMPLE_PARTNERSHIP_STATUSES,
   SIMPLE_STATUS_LABELS,
   SIMPLE_TO_CANONICAL_LIFECYCLE,
   VERIFICATION_STATUSES,
   mapLifecycleToSimpleStatus,
+  type AddressType,
   type AffiliateNetworkRecord,
   type BrokerAffiliateIntelligenceRecord,
   type BrokerPartnershipRecord,
+  type ExternalNetworkSyncRecord,
   type MarketingChannelRecord,
+  type NetworkPublisherAccountRecord,
   type PartnerProfileRecord,
   type PartnershipLifecycleState,
 } from '../../shared/partnerships/types.ts';
@@ -34,6 +39,14 @@ import {
   safeJsonParse,
   validateLifecycleTransition,
 } from '../../shared/partnerships/engine.ts';
+import {
+  buildImpactStatus,
+  createImpactTrackingLink,
+  fetchImpactCampaigns,
+  fetchImpactContracts,
+  testImpactConnection,
+  type ImpactClientConfig,
+} from '../../shared/partnerships/impactClient.ts';
 
 function slugify(text: string): string {
   return text
@@ -408,10 +421,44 @@ export function createPartnershipRouter(db: Database.Database): Router {
           notes: 'Existing partnership recorded (private commercial details restricted for researcher role).',
         }));
 
+    const availableNetworks = db
+      .prepare('SELECT id, slug, name, network_type FROM affiliate_networks ORDER BY network_type ASC, name ASC')
+      .all();
+
     let applicationPackage = null;
+    let publisherAccounts: NetworkPublisherAccountRecord[] = [];
+    let impactSyncRecords: ExternalNetworkSyncRecord[] = [];
     if (canAccessPrivateOwnerData) {
       const profiles = db.prepare('SELECT * FROM partner_profiles ORDER BY is_preferred DESC, id ASC').all() as PartnerProfileRecord[];
       const channels = db.prepare('SELECT * FROM marketing_channels ORDER BY id ASC').all() as MarketingChannelRecord[];
+      publisherAccounts = db
+        .prepare(
+          `SELECT npa.*, an.name as network_name, an.slug as network_slug
+           FROM network_publisher_accounts npa
+           JOIN affiliate_networks an ON an.id = npa.affiliate_network_id
+           ORDER BY npa.is_default DESC, npa.id ASC`
+        )
+        .all() as NetworkPublisherAccountRecord[];
+      const allowMockImpactInExpress =
+        process.env.NODE_ENV !== 'production' || process.env.YMG_ALLOW_MOCK_IMPACT === 'true';
+      impactSyncRecords = db
+        .prepare(
+          `SELECT * FROM external_network_sync_records
+           WHERE broker_id = ?${allowMockImpactInExpress ? '' : " AND synced_mode = 'live'"}
+           ORDER BY synced_at DESC, id DESC LIMIT 20`
+        )
+        .all(brokerId) as ExternalNetworkSyncRecord[];
+
+      const reqProfileType = String(req.query.profileType || '');
+      const selectedProfileType =
+        reqProfileType === 'corporate' || reqProfileType === 'individual' ? reqProfileType : undefined;
+      const reqAddressType = String(req.query.addressType || '');
+      const selectedAddressType = (ADDRESS_TYPES as readonly string[]).includes(reqAddressType)
+        ? (reqAddressType as AddressType)
+        : undefined;
+      const reqTrack = String(req.query.programmeTrack || '');
+      const selectedProgrammeTrack =
+        reqTrack === 'affiliate' || reqTrack === 'shared_network' || reqTrack === 'ib' ? reqTrack : undefined;
 
       applicationPackage = buildApplicationPackage({
         intel,
@@ -421,6 +468,10 @@ export function createPartnershipRouter(db: Database.Database): Router {
         channels,
         existingRelationships: relationships,
         network,
+        publisherAccounts,
+        selectedProfileType,
+        selectedAddressType,
+        selectedProgrammeTrack,
       });
     }
 
@@ -500,6 +551,9 @@ export function createPartnershipRouter(db: Database.Database): Router {
       entities,
       relationships: visibleRelationships,
       network,
+      availableNetworks,
+      publisherAccounts,
+      impactSyncRecords,
       evidence,
       lifecycleEvents,
       tasks,
@@ -917,6 +971,8 @@ export function createPartnershipRouter(db: Database.Database): Router {
   const intelPatchSchema = z.object({
     has_affiliate_programme: z.enum(PROGRAMME_AVAILABILITY_STATUSES).optional(),
     programme_name: z.string().trim().max(200).optional(),
+    programme_type: z.enum(PROGRAMME_TYPES).optional(),
+    ib_accepts_publishers: z.enum(ELIGIBILITY_STATUSES).optional(),
     programme_operator: z.string().trim().max(200).optional(),
     contracting_entity_name: z.string().trim().max(240).optional(),
     affiliate_registration_url: z.string().trim().max(400).optional(),
@@ -1514,8 +1570,47 @@ export function createPartnershipRouter(db: Database.Database): Router {
     res.status(201).json({ id });
   });
 
-  // 8. AFFILIATE NETWORKS & MULTI-BROKER CONSOLIDATION
-  router.get('/api/admin/partnerships/networks', requireRole('commercial', 'compliance', 'researcher'), (_req, res) => {
+  // 7B. UPDATE EXISTING PARTNERSHIP EVIDENCE RECORD
+  router.patch('/api/admin/partnerships/evidence/:id', requireRole('commercial', 'compliance', 'researcher'), (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid evidence ID.' });
+      return;
+    }
+    const patchSchema = evidenceSchema.partial();
+    const parsed = patchSchema.safeParse(req.body);
+    if (!parsed.success || (parsed.data.source_url !== undefined && !isSafeHttpUrl(parsed.data.source_url))) {
+      res.status(400).json({ error: 'Invalid evidence update payload or unsafe URL.' });
+      return;
+    }
+    const existing = db.prepare('SELECT id FROM partnership_evidence WHERE id = ?').get(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Evidence record not found.' });
+      return;
+    }
+    const d = parsed.data;
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    if (d.source_type !== undefined) { updates.push('source_type = ?'); values.push(d.source_type); }
+    if (d.source_url !== undefined) { updates.push('source_url = ?'); values.push(d.source_url); }
+    if (d.source_title !== undefined) { updates.push('source_title = ?'); values.push(d.source_title); }
+    if (d.verified_fact !== undefined) { updates.push('verified_fact = ?'); values.push(d.verified_fact); }
+    if (d.confidence !== undefined) { updates.push('confidence = ?'); values.push(d.confidence); }
+    if (d.verification_date !== undefined) { updates.push('verification_date = ?'); values.push(d.verification_date); }
+    if (d.review_due_date !== undefined) { updates.push('review_due_date = ?'); values.push(d.review_due_date); }
+    if (d.status !== undefined) { updates.push('status = ?'); values.push(d.status); }
+    if (d.notes !== undefined) { updates.push('notes = ?'); values.push(d.notes); }
+
+    if (updates.length > 0) {
+      values.push(id);
+      db.prepare(`UPDATE partnership_evidence SET ${updates.join(', ')} WHERE id = ?`).run(...values);
+      recordAuditLog(db, req.admin!, 'UPDATE_PARTNERSHIP_EVIDENCE', 'partnership_evidence', id, d);
+    }
+    res.json({ ok: true });
+  });
+
+  // 8. AFFILIATE NETWORKS, REUSABLE PUBLISHER ACCOUNTS & MULTI-BROKER CONSOLIDATION
+  router.get('/api/admin/partnerships/networks', requireRole('commercial', 'compliance', 'researcher'), (req, res) => {
     const networks = db.prepare('SELECT * FROM affiliate_networks ORDER BY network_type ASC, name ASC').all() as AffiliateNetworkRecord[];
     const links = db
       .prepare(
@@ -1528,11 +1623,29 @@ export function createPartnershipRouter(db: Database.Database): Router {
       )
       .all() as Array<{ affiliate_network_id: number; broker_id: number; broker_name: string; broker_slug: string; lifecycle_state: string; corporate_eligibility_status: string; priority_tier: string }>;
 
+    const canViewAccounts = ['super_admin', 'commercial', 'compliance'].includes(req.admin!.role);
+    const accounts = canViewAccounts
+      ? (db
+          .prepare(
+            `SELECT npa.*, an.name as network_name, an.slug as network_slug
+             FROM network_publisher_accounts npa
+             JOIN affiliate_networks an ON an.id = npa.affiliate_network_id
+             ORDER BY npa.is_default DESC, npa.id ASC`
+          )
+          .all() as NetworkPublisherAccountRecord[])
+      : [];
+
     const byNetwork = new Map<number, typeof links>();
     for (const l of links) {
       const arr = byNetwork.get(l.affiliate_network_id) || [];
       arr.push(l);
       byNetwork.set(l.affiliate_network_id, arr);
+    }
+    const accountsByNetwork = new Map<number, NetworkPublisherAccountRecord[]>();
+    for (const a of accounts) {
+      const arr = accountsByNetwork.get(a.affiliate_network_id) || [];
+      arr.push(a);
+      accountsByNetwork.set(a.affiliate_network_id, arr);
     }
 
     res.json({
@@ -1540,8 +1653,135 @@ export function createPartnershipRouter(db: Database.Database): Router {
         ...n,
         participating_broker_count: (byNetwork.get(n.id) || []).length,
         participating_brokers: byNetwork.get(n.id) || [],
+        publisher_accounts: accountsByNetwork.get(n.id) || [],
       })),
     });
+  });
+
+  // 8B. REUSABLE SHARED NETWORK PUBLISHER ACCOUNTS CRUD (NO CREDENTIALS STORED)
+  const networkAccountSchema = z.object({
+    account_name: z.string().trim().min(2).max(160),
+    applicant_type: z.enum(['corporate', 'individual', 'unverified']).default('unverified'),
+    partner_profile_id: z.number().int().positive().nullable().optional(),
+    account_identifier: z.string().trim().max(200).optional().default(''),
+    account_status: z.enum(['not_registered', 'pending_verification', 'active', 'suspended', 'inactive']).default('pending_verification'),
+    reusability_confirmed: z.boolean().optional().default(false),
+    reusability_notes: z.string().trim().max(1500).optional().default(''),
+    is_default: z.boolean().optional().default(false),
+    portal_url: z.string().trim().max(400).optional().default(''),
+    notes: z.string().trim().max(1500).optional().default(''),
+  });
+
+  router.post('/api/admin/partnerships/networks/:networkId/accounts', requireRole('commercial', 'compliance'), (req, res) => {
+    const networkId = Number(req.params.networkId);
+    const network = db.prepare('SELECT id, slug, name FROM affiliate_networks WHERE id = ?').get(networkId) as
+      | { id: number; slug: string; name: string }
+      | undefined;
+    if (!network) {
+      res.status(404).json({ error: 'Affiliate network not found.' });
+      return;
+    }
+    const parsed = networkAccountSchema.safeParse(req.body);
+    if (!parsed.success || !isOptionalSafeUrl(parsed.data.portal_url)) {
+      res.status(400).json({ error: 'Invalid publisher account payload or unsafe URL.' });
+      return;
+    }
+    const sensitiveFindings = detectForbiddenSensitiveData(parsed.data as Record<string, unknown>);
+    if (sensitiveFindings.length > 0) {
+      res.status(400).json({
+        error: 'Do not store passwords, API secrets, or banking details in publisher account notes.',
+        findings: sensitiveFindings,
+      });
+      return;
+    }
+    const d = parsed.data;
+    const baseSlug = slugify(`${network.slug}-${d.account_name}-${d.applicant_type}`);
+    const exists = db.prepare('SELECT id FROM network_publisher_accounts WHERE slug = ?').get(baseSlug);
+    const finalSlug = exists ? `${baseSlug}-${Date.now().toString(36)}` : baseSlug;
+
+    if (d.is_default) {
+      db.prepare('UPDATE network_publisher_accounts SET is_default = 0 WHERE affiliate_network_id = ?').run(networkId);
+    }
+
+    const info = db
+      .prepare(
+        `INSERT INTO network_publisher_accounts (
+          affiliate_network_id, slug, account_name, applicant_type, partner_profile_id,
+          account_identifier, account_status, reusability_confirmed, reusability_notes,
+          is_default, portal_url, last_verified_at, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, date('now'), ?)`
+      )
+      .run(
+        networkId,
+        finalSlug,
+        d.account_name,
+        d.applicant_type,
+        d.partner_profile_id ?? null,
+        d.account_identifier,
+        d.account_status,
+        d.reusability_confirmed ? 1 : 0,
+        d.reusability_notes,
+        d.is_default ? 1 : 0,
+        d.portal_url,
+        d.notes
+      );
+    const id = Number(info.lastInsertRowid);
+    recordAuditLog(db, req.admin!, 'CREATE_NETWORK_PUBLISHER_ACCOUNT', 'network_publisher_accounts', id, {
+      networkId,
+      account_name: d.account_name,
+      applicant_type: d.applicant_type,
+    });
+    res.status(201).json({ id, slug: finalSlug });
+  });
+
+  router.patch('/api/admin/partnerships/network-accounts/:id', requireRole('commercial', 'compliance'), (req, res) => {
+    const id = Number(req.params.id);
+    const existing = db
+      .prepare('SELECT id, affiliate_network_id FROM network_publisher_accounts WHERE id = ?')
+      .get(id) as { id: number; affiliate_network_id: number } | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Publisher account not found.' });
+      return;
+    }
+    const parsed = networkAccountSchema.partial().safeParse(req.body);
+    if (!parsed.success || !isOptionalSafeUrl(parsed.data.portal_url)) {
+      res.status(400).json({ error: 'Invalid publisher account update payload or unsafe URL.' });
+      return;
+    }
+    const sensitiveFindings = detectForbiddenSensitiveData(parsed.data as Record<string, unknown>);
+    if (sensitiveFindings.length > 0) {
+      res.status(400).json({
+        error: 'Do not store passwords, API secrets, or banking details in publisher account notes.',
+        findings: sensitiveFindings,
+      });
+      return;
+    }
+    const d = parsed.data;
+    if (d.is_default) {
+      db.prepare('UPDATE network_publisher_accounts SET is_default = 0 WHERE affiliate_network_id = ?').run(
+        existing.affiliate_network_id
+      );
+    }
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    if (d.account_name !== undefined) { updates.push('account_name = ?'); values.push(d.account_name); }
+    if (d.applicant_type !== undefined) { updates.push('applicant_type = ?'); values.push(d.applicant_type); }
+    if (d.partner_profile_id !== undefined) { updates.push('partner_profile_id = ?'); values.push(d.partner_profile_id); }
+    if (d.account_identifier !== undefined) { updates.push('account_identifier = ?'); values.push(d.account_identifier); }
+    if (d.account_status !== undefined) { updates.push('account_status = ?'); values.push(d.account_status); }
+    if (d.reusability_confirmed !== undefined) { updates.push('reusability_confirmed = ?'); values.push(d.reusability_confirmed ? 1 : 0); }
+    if (d.reusability_notes !== undefined) { updates.push('reusability_notes = ?'); values.push(d.reusability_notes); }
+    if (d.is_default !== undefined) { updates.push('is_default = ?'); values.push(d.is_default ? 1 : 0); }
+    if (d.portal_url !== undefined) { updates.push('portal_url = ?'); values.push(d.portal_url); }
+    if (d.notes !== undefined) { updates.push('notes = ?'); values.push(d.notes); }
+    if (updates.length > 0) {
+      updates.push("last_verified_at = date('now')");
+      updates.push("updated_at = datetime('now')");
+      values.push(id);
+      db.prepare(`UPDATE network_publisher_accounts SET ${updates.join(', ')} WHERE id = ?`).run(...values);
+      recordAuditLog(db, req.admin!, 'UPDATE_NETWORK_PUBLISHER_ACCOUNT', 'network_publisher_accounts', id, d);
+    }
+    res.json({ ok: true });
   });
 
   const networkCreateSchema = z.object({
@@ -1616,6 +1856,9 @@ export function createPartnershipRouter(db: Database.Database): Router {
     company_registration_number: z.string().trim().max(60).optional(),
     country_of_incorporation_or_residence: z.string().trim().max(120).optional(),
     registered_address: z.string().trim().max(400).optional(),
+    correspondence_address: z.string().trim().max(400).optional(),
+    courier_address: z.string().trim().max(400).optional(),
+    default_address_type: z.enum(ADDRESS_TYPES).optional(),
     authorised_representative: z.string().trim().max(160).optional(),
     business_email: z.string().trim().max(200).optional(),
     business_phone: z.string().trim().max(60).optional(),
@@ -1697,7 +1940,9 @@ export function createPartnershipRouter(db: Database.Database): Router {
     traffic_acquisition_methods: z.string().trim().max(600).optional().default(''),
     intended_promotional_activities: z.string().trim().max(1000).optional().default(''),
     analytics_verified: z.boolean().optional().default(false),
+    analytics_notes: z.string().trim().max(1000).optional().default(''),
     is_approved_for_applications: z.boolean().optional().default(true),
+    is_archived: z.boolean().optional().default(false),
   });
 
   router.post('/api/admin/partnerships/channels', requireRole('commercial', 'compliance'), (req, res) => {
@@ -1719,8 +1964,8 @@ export function createPartnershipRouter(db: Database.Database): Router {
           slug, name, channel_type, official_url, description,
           audience_size_verified, audience_geography_verified, content_categories_json,
           traffic_acquisition_methods, intended_promotional_activities,
-          analytics_verified, is_approved_for_applications, last_verified_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, date('now'))`
+          analytics_verified, analytics_notes, is_approved_for_applications, is_archived, last_verified_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, date('now'))`
       )
       .run(
         slug,
@@ -1734,7 +1979,9 @@ export function createPartnershipRouter(db: Database.Database): Router {
         d.traffic_acquisition_methods,
         d.intended_promotional_activities,
         d.analytics_verified ? 1 : 0,
-        d.is_approved_for_applications ? 1 : 0
+        d.analytics_notes,
+        d.is_approved_for_applications ? 1 : 0,
+        d.is_archived ? 1 : 0
       );
     const id = Number(info.lastInsertRowid);
     recordAuditLog(db, req.admin!, 'CREATE_MARKETING_CHANNEL', 'marketing_channels', id, { name: d.name });
@@ -1762,7 +2009,9 @@ export function createPartnershipRouter(db: Database.Database): Router {
     if (d.traffic_acquisition_methods !== undefined) { updates.push('traffic_acquisition_methods = ?'); values.push(d.traffic_acquisition_methods); }
     if (d.intended_promotional_activities !== undefined) { updates.push('intended_promotional_activities = ?'); values.push(d.intended_promotional_activities); }
     if (d.analytics_verified !== undefined) { updates.push('analytics_verified = ?'); values.push(d.analytics_verified ? 1 : 0); }
+    if (d.analytics_notes !== undefined) { updates.push('analytics_notes = ?'); values.push(d.analytics_notes); }
     if (d.is_approved_for_applications !== undefined) { updates.push('is_approved_for_applications = ?'); values.push(d.is_approved_for_applications ? 1 : 0); }
+    if (d.is_archived !== undefined) { updates.push('is_archived = ?'); values.push(d.is_archived ? 1 : 0); }
     if (updates.length > 0) {
       updates.push("last_verified_at = date('now')");
       updates.push("updated_at = datetime('now')");
@@ -1891,6 +2140,9 @@ export function createPartnershipRouter(db: Database.Database): Router {
   router.post('/api/admin/partnerships/batch/prepare', requireRole('commercial', 'compliance'), (req, res) => {
     const schema = z.object({
       brokerIds: z.array(z.number().int().positive()).min(1).max(30),
+      profileType: z.enum(['corporate', 'individual']).optional(),
+      addressType: z.enum(ADDRESS_TYPES).optional(),
+      programmeTrack: z.enum(['affiliate', 'shared_network', 'ib']).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -1903,6 +2155,14 @@ export function createPartnershipRouter(db: Database.Database): Router {
     const networksById = new Map<number, AffiliateNetworkRecord>(
       (db.prepare('SELECT * FROM affiliate_networks').all() as AffiliateNetworkRecord[]).map((n) => [n.id, n])
     );
+    const publisherAccounts = db
+      .prepare(
+        `SELECT npa.*, an.name as network_name, an.slug as network_slug
+         FROM network_publisher_accounts npa
+         JOIN affiliate_networks an ON an.id = npa.affiliate_network_id
+         ORDER BY npa.is_default DESC, npa.id ASC`
+      )
+      .all() as NetworkPublisherAccountRecord[];
 
     const packages = [];
     for (const brokerId of parsed.data.brokerIds) {
@@ -1928,14 +2188,273 @@ export function createPartnershipRouter(db: Database.Database): Router {
           channels,
           existingRelationships: relationships,
           network,
+          publisherAccounts,
+          selectedProfileType: parsed.data.profileType,
+          selectedAddressType: parsed.data.addressType,
+          selectedProgrammeTrack: parsed.data.programmeTrack,
         })
       );
     }
 
     recordAuditLog(db, req.admin!, 'BATCH_PREPARE_APPLICATIONS', 'broker_affiliate_intelligence', '', {
       count: packages.length,
+      profileType: parsed.data.profileType || 'auto',
+      addressType: parsed.data.addressType || 'default',
     });
     res.json({ generatedAt: new Date().toISOString(), count: packages.length, packages });
+  });
+
+  // 12B. OPTIONAL MODULAR IMPACT.COM INTEGRATION (SERVER-SIDE SECRETS ONLY; MOCK STRICTLY DEV/TEST ONLY)
+  const isImpactMockAllowed = (): boolean =>
+    process.env.NODE_ENV !== 'production' || process.env.YMG_ALLOW_MOCK_IMPACT === 'true';
+
+  const getImpactConfig = (): ImpactClientConfig => ({
+    accountSid: process.env.IMPACT_ACCOUNT_SID,
+    authToken: process.env.IMPACT_AUTH_TOKEN,
+    allowMock: isImpactMockAllowed(),
+  });
+
+  const matchBrokerIdByHint = (hint: string, name: string): number | null => {
+    const cleanHint = slugify(hint);
+    if (cleanHint) {
+      const exact = db.prepare('SELECT id FROM brokers WHERE slug = ? LIMIT 1').get(cleanHint) as { id: number } | undefined;
+      if (exact) return exact.id;
+    }
+    const lowerName = name.toLowerCase();
+    const candidates = db.prepare("SELECT id, slug, name FROM brokers WHERE publication_status = 'published'").all() as Array<{
+      id: number;
+      slug: string;
+      name: string;
+    }>;
+    for (const b of candidates) {
+      if (lowerName.includes(b.name.toLowerCase()) || lowerName.includes(b.slug.replace(/-/g, ' '))) {
+        return b.id;
+      }
+    }
+    return null;
+  };
+
+  router.get('/api/admin/partnerships/integrations/impact/status', requireRole('commercial', 'compliance'), (_req, res) => {
+    const allowMock = isImpactMockAllowed();
+    const rows = db
+      .prepare(
+        `SELECT ensr.*, b.name as broker_name, b.slug as broker_slug
+         FROM external_network_sync_records ensr
+         LEFT JOIN brokers b ON b.id = ensr.broker_id
+         WHERE ensr.provider = 'impact'${allowMock ? '' : " AND ensr.synced_mode = 'live'"}
+         ORDER BY ensr.synced_at DESC, ensr.id DESC
+         LIMIT 60`
+      )
+      .all() as ExternalNetworkSyncRecord[];
+
+    const counts = {
+      programmes: rows.filter((r) => r.record_type === 'programme').length,
+      contracts: rows.filter((r) => r.record_type === 'contract').length,
+      terms: rows.filter((r) => r.record_type === 'terms').length,
+      draftTrackingLinks: rows.filter((r) => r.record_type === 'tracking_link').length,
+    };
+    const lastSyncedAt = rows[0]?.synced_at || null;
+
+    res.json({
+      status: buildImpactStatus(getImpactConfig(), counts, lastSyncedAt),
+      syncRecords: rows,
+    });
+  });
+
+  router.post('/api/admin/partnerships/integrations/impact/test', requireRole('commercial', 'compliance'), async (req, res) => {
+    const result = await testImpactConnection(getImpactConfig());
+    recordAuditLog(db, req.admin!, 'IMPACT_API_TEST_CONNECTION', 'external_network_sync_records', 'impact', {
+      ok: result.ok,
+      mode: result.mode,
+      httpStatus: result.httpStatus,
+    });
+    const statusCode = result.ok ? 200 : result.mode === 'not_connected' ? 503 : 502;
+    res.status(statusCode).json(result);
+  });
+
+  router.post('/api/admin/partnerships/integrations/impact/sync-programmes', requireRole('commercial', 'compliance'), async (req, res) => {
+    const allowMock = isImpactMockAllowed();
+    const result = await fetchImpactCampaigns(getImpactConfig());
+    if (!result.ok || (!allowMock && result.mode !== 'live')) {
+      res.status(result.mode === 'not_connected' || !allowMock ? 503 : 502).json({
+        error: result.error || 'Impact.com API is Not Connected.',
+        mode: result.mode,
+      });
+      return;
+    }
+
+    const impactNet = db.prepare("SELECT id FROM affiliate_networks WHERE slug = 'impact-com'").get() as
+      | { id: number }
+      | undefined;
+
+    const upsert = db.prepare(
+      `INSERT INTO external_network_sync_records (
+        provider, record_type, external_id, external_name, broker_id, affiliate_network_id,
+        status, commercial_terms_summary, tracking_link_url, is_draft_link, raw_summary_json,
+        synced_mode, synced_at, updated_at
+      ) VALUES ('impact', 'programme', ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, datetime('now'), datetime('now'))
+      ON CONFLICT(provider, record_type, external_id) DO UPDATE SET
+        external_name = excluded.external_name,
+        broker_id = COALESCE(excluded.broker_id, external_network_sync_records.broker_id),
+        status = excluded.status,
+        commercial_terms_summary = excluded.commercial_terms_summary,
+        tracking_link_url = excluded.tracking_link_url,
+        raw_summary_json = excluded.raw_summary_json,
+        synced_mode = excluded.synced_mode,
+        synced_at = datetime('now'),
+        updated_at = datetime('now')`
+    );
+
+    const tx = db.transaction(() => {
+      for (const c of result.campaigns) {
+        const brokerId = matchBrokerIdByHint(c.matchedBrokerSlugHint, c.name);
+        upsert.run(
+          c.externalId,
+          c.name,
+          brokerId,
+          impactNet?.id ?? null,
+          c.contractStatus,
+          c.reusabilityNote || c.insertionOrderStatus,
+          c.trackingLink || '',
+          JSON.stringify(c),
+          result.mode
+        );
+      }
+    });
+    tx();
+
+    recordAuditLog(db, req.admin!, 'IMPACT_API_SYNC_PROGRAMMES', 'external_network_sync_records', 'impact', {
+      mode: result.mode,
+      syncedCount: result.campaigns.length,
+    });
+    res.json({
+      ok: true,
+      mode: result.mode,
+      syncedCount: result.campaigns.length,
+      campaigns: result.campaigns,
+      note: 'Synced privately into external_network_sync_records. Owner-maintained broker statuses and public links were NOT modified.',
+    });
+  });
+
+  router.post('/api/admin/partnerships/integrations/impact/sync-partnerships', requireRole('commercial', 'compliance'), async (req, res) => {
+    const allowMock = isImpactMockAllowed();
+    const result = await fetchImpactContracts(getImpactConfig());
+    if (!result.ok || (!allowMock && result.mode !== 'live')) {
+      res.status(result.mode === 'not_connected' || !allowMock ? 503 : 502).json({
+        error: result.error || 'Impact.com API is Not Connected.',
+        mode: result.mode,
+      });
+      return;
+    }
+
+    const impactNet = db.prepare("SELECT id FROM affiliate_networks WHERE slug = 'impact-com'").get() as
+      | { id: number }
+      | undefined;
+
+    const upsert = db.prepare(
+      `INSERT INTO external_network_sync_records (
+        provider, record_type, external_id, external_name, broker_id, affiliate_network_id,
+        status, commercial_terms_summary, tracking_link_url, is_draft_link, raw_summary_json,
+        synced_mode, synced_at, updated_at
+      ) VALUES ('impact', 'contract', ?, ?, ?, ?, ?, ?, '', 1, ?, ?, datetime('now'), datetime('now'))
+      ON CONFLICT(provider, record_type, external_id) DO UPDATE SET
+        external_name = excluded.external_name,
+        broker_id = COALESCE(excluded.broker_id, external_network_sync_records.broker_id),
+        status = excluded.status,
+        commercial_terms_summary = excluded.commercial_terms_summary,
+        raw_summary_json = excluded.raw_summary_json,
+        synced_mode = excluded.synced_mode,
+        synced_at = datetime('now'),
+        updated_at = datetime('now')`
+    );
+
+    const tx = db.transaction(() => {
+      for (const ct of result.contracts) {
+        const brokerId = matchBrokerIdByHint(ct.matchedBrokerSlugHint, ct.campaignName);
+        upsert.run(
+          ct.externalId,
+          ct.campaignName,
+          brokerId,
+          impactNet?.id ?? null,
+          ct.status,
+          ct.commercialTermsSummary,
+          JSON.stringify(ct),
+          result.mode
+        );
+      }
+    });
+    tx();
+
+    recordAuditLog(db, req.admin!, 'IMPACT_API_SYNC_PARTNERSHIPS', 'external_network_sync_records', 'impact', {
+      mode: result.mode,
+      syncedCount: result.contracts.length,
+    });
+    res.json({
+      ok: true,
+      mode: result.mode,
+      syncedCount: result.contracts.length,
+      contracts: result.contracts,
+      note: 'Contracts and commercial terms synced privately. Public website listings remain untouched.',
+    });
+  });
+
+  router.post('/api/admin/partnerships/integrations/impact/tracking-links', requireRole('commercial'), async (req, res) => {
+    const schema = z.object({
+      programId: z.string().trim().min(1).max(64),
+      programName: z.string().trim().max(200).optional(),
+      brokerId: z.number().int().positive().nullable().optional(),
+      deepLink: z.string().trim().max(500).optional().default(''),
+      subId1: z.string().trim().max(64).optional().default('ymg'),
+      sharedId: z.string().trim().max(64).optional().default('yourmarketgateway'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid tracking link request payload.' });
+      return;
+    }
+    const d = parsed.data;
+    const allowMock = isImpactMockAllowed();
+    const generated = await createImpactTrackingLink(getImpactConfig(), d);
+    if (!generated.ok || !generated.result || (!allowMock && generated.result.mode !== 'live')) {
+      const statusCode = generated.mode === 'not_connected' || (!allowMock && generated.result?.mode === 'mock') ? 503 : 400;
+      res.status(statusCode).json({ error: generated.error || 'Impact.com API is Not Connected.' });
+      return;
+    }
+
+    const impactNet = db.prepare("SELECT id FROM affiliate_networks WHERE slug = 'impact-com'").get() as
+      | { id: number }
+      | undefined;
+
+    // Strictly saved as DRAFT (is_draft_link = 1) — NEVER auto-enabled on referral_links!
+    db.prepare(
+      `INSERT INTO external_network_sync_records (
+        provider, record_type, external_id, external_name, broker_id, affiliate_network_id,
+        status, commercial_terms_summary, tracking_link_url, is_draft_link, raw_summary_json,
+        synced_mode, synced_at, updated_at
+      ) VALUES ('impact', 'tracking_link', ?, ?, ?, ?, 'DRAFT_NOT_PUBLISHED', ?, ?, 1, ?, ?, datetime('now'), datetime('now'))`
+    ).run(
+      generated.result.externalId,
+      generated.result.programName,
+      d.brokerId ?? null,
+      impactNet?.id ?? null,
+      generated.result.draftOnlyNote,
+      generated.result.trackingUrl,
+      JSON.stringify(generated.result),
+      generated.result.mode
+    );
+
+    recordAuditLog(db, req.admin!, 'IMPACT_API_GENERATE_DRAFT_LINK', 'external_network_sync_records', generated.result.externalId, {
+      programId: d.programId,
+      brokerId: d.brokerId ?? null,
+      mode: generated.result.mode,
+      publishedPublicly: false,
+    });
+
+    res.status(201).json({
+      ok: true,
+      publishedPublicly: false,
+      draftLink: generated.result,
+    });
   });
 
   // 13. AUDITED STRUCTURED EXPORT (CSV WITH FORMULA-INJECTION PROTECTION OR JSON)

@@ -476,9 +476,9 @@ export async function handleAdminRequest(
     return adminJson({ user: admin });
   }
 
-  // --- PHASE 4A GLOBAL AFFILIATE INTELLIGENCE & PARTNERSHIP MANAGEMENT ---
+  // --- PHASE 4A / 4B GLOBAL AFFILIATE INTELLIGENCE & PARTNERSHIP MANAGEMENT ---
   if (pathname.startsWith('/api/admin/partnerships')) {
-    return await handlePartnershipAdminRequest(request, url, db, admin);
+    return await handlePartnershipAdminRequest(request, url, db, admin, env);
   }
 
   // --- OVERVIEW ---

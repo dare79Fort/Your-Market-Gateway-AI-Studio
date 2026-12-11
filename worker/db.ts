@@ -23,6 +23,10 @@ export interface WorkerEnv {
   YMG_ADMIN_BOOTSTRAP_SECRET?: string;
   YMG_ADMIN_PASSCODE?: string;
   YMG_SESSION_SECRET?: string;
+  IMPACT_ACCOUNT_SID?: string;
+  IMPACT_AUTH_TOKEN?: string;
+  /** Strictly for automated/local testing only. Must NEVER be set in production. */
+  YMG_ALLOW_MOCK_IMPACT?: string;
 }
 
 export interface YmgRunResult {

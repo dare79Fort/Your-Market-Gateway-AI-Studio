@@ -1,0 +1,1912 @@
+// Git-tracked Phase 4A.1 (pre-Phase 4B) Partnership Admin API fixture.
+// Preserves the exact Phase 4A.1 SQL queries, schemas, and routes prior to
+// migration 0004_phase4b_assisted_applications.sql for backward compatibility verification.
+
+import { z } from 'zod';
+import type { YmgAsyncDb } from '../../../worker/db.ts';
+import {
+  hasAllowedRole,
+  isSafeHttpUrl,
+  recordAuditLog,
+  type AdminRole,
+  type AuthenticatedAdmin,
+} from '../../../worker/crypto.ts';
+import { jsonResponse, readJsonBody, slugify, textResponse } from '../../../worker/http.ts';
+import {
+  COMMERCIAL_MODELS,
+  ELIGIBILITY_STATUSES,
+  LIFECYCLE_STATES,
+  PRIORITY_TIERS,
+  PROGRAMME_AVAILABILITY_STATUSES,
+  SIMPLE_PARTNERSHIP_STATUSES,
+  SIMPLE_STATUS_LABELS,
+  SIMPLE_TO_CANONICAL_LIFECYCLE,
+  VERIFICATION_STATUSES,
+  mapLifecycleToSimpleStatus,
+  type AffiliateNetworkRecord,
+  type BrokerAffiliateIntelligenceRecord,
+  type BrokerPartnershipRecord,
+  type MarketingChannelRecord,
+  type PartnerProfileRecord,
+  type PartnershipLifecycleState,
+} from '../../../shared/partnerships/types.ts';
+import {
+  buildApplicationPackage,
+  computePartnershipPriority,
+  computeProfileMissingFields,
+  detectForbiddenSensitiveData,
+  escapeSafeCsvCell,
+  getAllowedNextStates,
+  safeJsonParse,
+  validateLifecycleTransition,
+} from '../../../shared/partnerships/engine.ts';
+
+const NO_STORE = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+  Pragma: 'no-cache',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+};
+
+function adminJson(body: unknown, status = 200): Response {
+  return jsonResponse(body, status, NO_STORE);
+}
+
+function isOptionalSafeUrl(url: string | undefined): boolean {
+  if (!url || !url.trim()) return true;
+  return isSafeHttpUrl(url.trim());
+}
+
+async function isGlobalCommercialActive(db: YmgAsyncDb): Promise<boolean> {
+  const row = await db.get<{ is_enabled: number }>(
+    "SELECT is_enabled FROM activation_controls WHERE scope_type = 'global' AND scope_key = 'platform'"
+  );
+  return Number(row?.is_enabled ?? 0) === 1;
+}
+
+export async function ensureBrokerQueuedForAffiliateResearchAsync(
+  db: YmgAsyncDb,
+  brokerId: number,
+  brokerName: string,
+  actorEmail: string,
+  actorRole: string
+): Promise<void> {
+  const existing = await db.get<{ id: number }>(
+    'SELECT id FROM broker_affiliate_intelligence WHERE broker_id = ?',
+    brokerId
+  );
+  if (existing) return;
+
+  const info = await db.run(
+    `INSERT INTO broker_affiliate_intelligence (
+      broker_id, has_affiliate_programme, programme_name, lifecycle_state,
+      priority_score, priority_tier, priority_explanation, recommended_next_action,
+      verification_status, research_confidence, research_limitations
+    ) VALUES (?, 'research_pending', ?, 'programme_research_pending', 30, 'medium', ?, ?, 'unverified', 'pending', ?)`,
+    brokerId,
+    `${brokerName} Partner Programme (Pending Research)`,
+    'Newly added broker queued automatically for affiliate programme discovery.',
+    `Research official affiliate / IB programme, corporate Topquest Limited eligibility, and network availability for ${brokerName}.`,
+    'Initial affiliate research not yet performed.'
+  );
+
+  await db.batch([
+    {
+      sql: `INSERT INTO partnership_research_tasks (broker_id, task_type, status, priority, summary, next_step)
+            VALUES (?, 'new_broker_discovery', 'open', 'high', ?, ?)`,
+      params: [
+        brokerId,
+        `New broker added (${brokerName}): complete affiliate programme discovery and UK corporate eligibility check.`,
+        'Verify official partner portal, affiliate terms, corporate/individual eligibility, and shared network availability.',
+      ],
+    },
+    {
+      sql: `INSERT INTO partnership_lifecycle_events (broker_id, intelligence_id, from_state, to_state, action_type, actor_email, actor_role, owner_confirmed, notes)
+            VALUES (?, ?, '', 'programme_research_pending', 'auto_queued_new_broker', ?, ?, 0, ?)`,
+      params: [
+        brokerId,
+        info.lastInsertRowid,
+        actorEmail,
+        actorRole,
+        `Automatically queued ${brokerName} for Phase 4A affiliate intelligence discovery upon broker creation.`,
+      ],
+    },
+  ]);
+}
+
+export async function handlePhase4A1PartnershipAdminRequest(
+  request: Request,
+  url: URL,
+  db: YmgAsyncDb,
+  admin: AuthenticatedAdmin
+): Promise<Response | null> {
+  const pathname = url.pathname;
+  if (!pathname.startsWith('/api/admin/partnerships')) return null;
+
+  const method = request.method.toUpperCase();
+  const denyRole = (...allowed: AdminRole[]) => {
+    if (hasAllowedRole(admin, allowed)) return null;
+    return adminJson({ error: `Insufficient permissions. Requires role: ${allowed.join(' or ')}.` }, 403);
+  };
+
+  // 1. DASHBOARD
+  if (method === 'GET' && pathname === '/api/admin/partnerships/dashboard') {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+
+    const isPreservedTrackingUrl = (u: string | null | undefined) =>
+      /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(u || '');
+    const canViewPrivateLinkUrls = ['super_admin', 'commercial', 'compliance'].includes(admin.role);
+
+    const [globalCommercialActive, rawRows, pubCountRow, existingCountRow, openTaskRow, networks] = await Promise.all([
+      isGlobalCommercialActive(db),
+      db.all<any>(
+        `SELECT bai.*,
+                b.slug as broker_slug,
+                b.name as broker_name,
+                b.publication_status as broker_publication_status,
+                b.official_website as broker_official_website,
+                b.headquarters as broker_headquarters,
+                an.name as network_name,
+                an.slug as network_slug,
+                an.network_type as network_type,
+                (SELECT COUNT(*) FROM broker_partnerships bp WHERE bp.broker_id = b.id AND bp.is_existing_relationship = 1) as existing_relationship_count,
+                (SELECT COUNT(*) FROM broker_partnerships bp WHERE bp.broker_id = b.id) as total_relationship_count,
+                (SELECT COUNT(*) FROM partnership_research_tasks prt WHERE prt.broker_id = b.id AND prt.status IN ('open','in_progress','blocked_external')) as open_task_count,
+                (SELECT COUNT(*) FROM legal_entities le WHERE le.broker_id = b.id AND le.verification_status = 'verified') as verified_entity_count,
+                (SELECT COUNT(*) FROM referral_links rl WHERE rl.broker_id = b.id AND rl.link_enabled = 1) as active_referral_link_count,
+                (SELECT rl.referral_code FROM referral_links rl WHERE rl.broker_id = b.id ORDER BY rl.link_enabled DESC, rl.updated_at DESC, rl.id DESC LIMIT 1) as primary_referral_code,
+                (SELECT rl.destination_url FROM referral_links rl WHERE rl.broker_id = b.id ORDER BY rl.link_enabled DESC, rl.updated_at DESC, rl.id DESC LIMIT 1) as primary_referral_url
+         FROM broker_affiliate_intelligence bai
+         JOIN brokers b ON b.id = bai.broker_id
+         LEFT JOIN affiliate_networks an ON an.id = bai.affiliate_network_id
+         WHERE b.publication_status = 'published'
+         ORDER BY bai.priority_score DESC, b.name ASC`
+      ),
+      db.get<{ c: number }>("SELECT COUNT(*) as c FROM brokers WHERE publication_status = 'published'"),
+      db.get<{ c: number }>('SELECT COUNT(*) as c FROM broker_partnerships WHERE is_existing_relationship = 1'),
+      db.get<{ c: number }>("SELECT COUNT(*) as c FROM partnership_research_tasks WHERE status IN ('open','in_progress','blocked_external')"),
+      db.all('SELECT id, slug, name, network_type FROM affiliate_networks ORDER BY name ASC'),
+    ]);
+
+    const allRows = rawRows.map((row: any) => {
+      const preserved = isPreservedTrackingUrl(row.broker_official_website);
+      const hasLivePublicLink = Number(row.active_referral_link_count || 0) > 0 || preserved;
+      return {
+        ...row,
+        preserved_existing_link: preserved,
+        simple_status: mapLifecycleToSimpleStatus(row.lifecycle_state, hasLivePublicLink),
+        primary_referral_url: canViewPrivateLinkUrls ? row.primary_referral_url || '' : '',
+      };
+    }) as Array<
+      BrokerAffiliateIntelligenceRecord & {
+        network_type?: string | null;
+        total_relationship_count?: number;
+        verified_entity_count?: number;
+        active_referral_link_count?: number;
+        primary_referral_code?: string | null;
+        primary_referral_url?: string;
+        preserved_existing_link?: boolean;
+      }
+    >;
+
+    const publishedBrokersCount = Number(pubCountRow?.c ?? 0);
+    const existingPartnershipsCount = Number(existingCountRow?.c ?? 0);
+    const openResearchTasksCount = Number(openTaskRow?.c ?? 0);
+
+    const inProgressSubmissionStates = new Set<string>([
+      'application_submitted',
+      'email_verification_required',
+      'identity_verification_required',
+      'corporate_verification_required',
+      'awaiting_broker_approval',
+      'commercial_terms_under_review',
+    ]);
+    const awaitingVerificationStates = new Set<string>([
+      'email_verification_required',
+      'identity_verification_required',
+      'corporate_verification_required',
+      'awaiting_broker_approval',
+      'commercial_terms_under_review',
+    ]);
+    const approvedStates = new Set<string>([
+      'partnership_approved',
+      'referral_links_received',
+      'referral_links_verified',
+      'compliance_review_required',
+      'commercial_activation_eligible',
+      'commercial_activation_authorised',
+      'partnership_active',
+    ]);
+
+    const brokersResearched = allRows.filter((r) => r.has_affiliate_programme !== 'research_pending').length;
+    const missingIntelCount = Math.max(0, publishedBrokersCount - allRows.length);
+
+    const metrics = {
+      totalBrokersInUniverse: publishedBrokersCount,
+      brokersResearched,
+      initialResearchCompleted: brokersResearched,
+      brokersResearchPending: allRows.filter((r) => r.has_affiliate_programme === 'research_pending').length + missingIntelCount,
+      confirmedProgrammes: allRows.filter((r) => r.has_affiliate_programme === 'confirmed').length,
+      programmeAvailabilityVerified: allRows.filter(
+        (r) => r.has_affiliate_programme === 'confirmed' || r.has_affiliate_programme === 'confirmed_unavailable'
+      ).length,
+      verifiedOfficialRecords: allRows.filter((r) => r.verification_status === 'verified_official').length,
+      partialOfficialRecords: allRows.filter((r) => r.verification_status === 'partial_official').length,
+      noSuitableProgramme: allRows.filter((r) => r.has_affiliate_programme === 'confirmed_unavailable').length,
+      directConfirmationRequired: allRows.filter(
+        (r) => r.has_affiliate_programme === 'direct_confirmation_required' || r.lifecycle_state === 'direct_confirmation_required'
+      ).length,
+      corporateEligible: allRows.filter((r) =>
+        ['confirmed_accepted', 'accepted_with_conditions'].includes(r.corporate_eligibility_status)
+      ).length,
+      individualEligible: allRows.filter((r) =>
+        ['confirmed_accepted', 'accepted_with_conditions'].includes(r.individual_eligibility_status)
+      ).length,
+      bothStructuresSupported: allRows.filter(
+        (r) =>
+          ['confirmed_accepted', 'accepted_with_conditions'].includes(r.corporate_eligibility_status) &&
+          ['confirmed_accepted', 'accepted_with_conditions'].includes(r.individual_eligibility_status)
+      ).length,
+      ukApplicantEligibilityVerified: allRows.filter(
+        (r) =>
+          ['confirmed_accepted', 'accepted_with_conditions'].includes(r.corporate_uk_accepted) ||
+          ['confirmed_accepted', 'accepted_with_conditions'].includes(r.individual_uk_accepted)
+      ).length,
+      topquestPreferredEligible: allRows.filter((r) =>
+        ['confirmed_accepted', 'accepted_with_conditions'].includes(r.topquest_eligibility_assessment)
+      ).length,
+      applicationReady: allRows.filter((r) => r.lifecycle_state === 'application_eligibility_established').length,
+      existingPartnershipsCount,
+      applicationsPrepared: allRows.filter((r) => ['application_prepared', 'owner_review_required'].includes(r.lifecycle_state)).length,
+      applicationsSubmitted: allRows.filter((r) => inProgressSubmissionStates.has(r.lifecycle_state)).length,
+      awaitingVerificationOrApproval: allRows.filter((r) => awaitingVerificationStates.has(r.lifecycle_state)).length,
+      partnershipsApproved: allRows.filter((r) => approvedStates.has(r.lifecycle_state)).length,
+      complianceReviewPending: allRows.filter(
+        (r) => r.lifecycle_state === 'compliance_review_required' || (Number(r.financial_promotion_compliance_flag) === 1 && approvedStates.has(r.lifecycle_state))
+      ).length,
+      commercialActivationEligible: allRows.filter((r) =>
+        ['commercial_activation_eligible', 'commercial_activation_authorised', 'partnership_active'].includes(r.lifecycle_state)
+      ).length,
+      commercialActivationAuthorised: allRows.filter(
+        (r) =>
+          Number(r.active_referral_link_count || 0) > 0 ||
+          ['commercial_activation_authorised', 'partnership_active'].includes(r.lifecycle_state)
+      ).length,
+      activeAffiliateLinksCount: allRows.filter((r) => Number(r.active_referral_link_count || 0) > 0).length,
+      preservedExistingLinksCount: allRows.filter((r) => Boolean(r.preserved_existing_link)).length,
+      sharedNetworkConsolidatedBrokers: allRows.filter((r) => r.affiliate_network_id !== null && r.network_type === 'shared_network').length,
+      openResearchTasks: openResearchTasksCount,
+      quickWinCount: allRows.filter((r) => (r.priority_override || r.priority_tier) === 'quick_win').length,
+      highPriorityCount: allRows.filter((r) => (r.priority_override || r.priority_tier) === 'high').length,
+    };
+
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const availability = url.searchParams.get('availability') || '';
+    const corporateEligibility = url.searchParams.get('corporateEligibility') || '';
+    const individualEligibility = url.searchParams.get('individualEligibility') || '';
+    const lifecycleState = url.searchParams.get('lifecycleState') || '';
+    const simpleStatus = url.searchParams.get('simpleStatus') || '';
+    const priorityTier = url.searchParams.get('priorityTier') || '';
+    const networkId = url.searchParams.get('networkId') || '';
+    const existingOnly = url.searchParams.get('existingOnly') === 'true';
+    const complianceFlagOnly = url.searchParams.get('complianceFlagOnly') === 'true';
+    const commercialModel = url.searchParams.get('commercialModel') || '';
+    const sortBy = url.searchParams.get('sortBy') || 'priority_desc';
+
+    const filtered = allRows.filter((row) => {
+      if (q) {
+        const hay = `${row.broker_name} ${row.broker_slug} ${row.programme_name} ${row.network_name || ''} ${row.tracking_platform_name} ${row.recommended_next_action}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (availability && row.has_affiliate_programme !== availability) return false;
+      if (corporateEligibility && row.corporate_eligibility_status !== corporateEligibility) return false;
+      if (individualEligibility && row.individual_eligibility_status !== individualEligibility) return false;
+      if (lifecycleState && row.lifecycle_state !== lifecycleState) return false;
+      if (simpleStatus && row.simple_status !== simpleStatus) return false;
+      if (priorityTier && (row.priority_override || row.priority_tier) !== priorityTier) return false;
+      if (networkId === 'direct' && row.affiliate_network_id !== null) return false;
+      if (networkId && networkId !== 'direct' && String(row.affiliate_network_id || '') !== networkId) return false;
+      if (existingOnly && !(Number(row.existing_relationship_count) > 0)) return false;
+      if (url.searchParams.get('liveLinksOnly') === 'true' && !(Number(row.active_referral_link_count || 0) > 0 || row.preserved_existing_link)) return false;
+      if (complianceFlagOnly && Number(row.financial_promotion_compliance_flag) !== 1) return false;
+      if (commercialModel) {
+        const models = safeJsonParse<string[]>(row.commercial_models_json, []);
+        if (!models.includes(commercialModel)) return false;
+      }
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (sortBy === 'name_asc') return (a.broker_name || '').localeCompare(b.broker_name || '');
+      if (sortBy === 'name_desc') return (b.broker_name || '').localeCompare(a.broker_name || '');
+      if (sortBy === 'priority_asc') return Number(a.priority_score) - Number(b.priority_score);
+      if (sortBy === 'state_asc') {
+        const idxA = SIMPLE_PARTNERSHIP_STATUSES.indexOf(a.simple_status || 'not_applied');
+        const idxB = SIMPLE_PARTNERSHIP_STATUSES.indexOf(b.simple_status || 'not_applied');
+        return idxA - idxB || (a.broker_name || '').localeCompare(b.broker_name || '');
+      }
+      if (sortBy === 'followup_asc') return (a.follow_up_date || '9999-12-31').localeCompare(b.follow_up_date || '9999-12-31');
+      return Number(b.priority_score) - Number(a.priority_score) || (a.broker_name || '').localeCompare(b.broker_name || '');
+    });
+
+    return adminJson({
+      globalCommercialActive,
+      metrics,
+      totalFiltered: filtered.length,
+      brokers: filtered,
+      networks,
+    });
+  }
+
+  // 2. SINGLE BROKER DOSSIER
+  const brokerDetailMatch = pathname.match(/^\/api\/admin\/partnerships\/brokers\/(\d+)$/);
+  if (method === 'GET' && brokerDetailMatch) {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const brokerId = Number(brokerDetailMatch[1]);
+
+    const broker = await db.get<Record<string, any>>(
+      'SELECT id, slug, name, headquarters, official_website, admission_status, publication_status, commercial_enabled FROM brokers WHERE id = ?',
+      brokerId
+    );
+    if (!broker) return adminJson({ error: 'Broker not found.' }, 404);
+
+    let intel = await db.get<BrokerAffiliateIntelligenceRecord>(
+      'SELECT * FROM broker_affiliate_intelligence WHERE broker_id = ?',
+      brokerId
+    );
+    if (!intel) {
+      await ensureBrokerQueuedForAffiliateResearchAsync(db, brokerId, broker.name, admin.email, admin.role);
+      intel = (await db.get<BrokerAffiliateIntelligenceRecord>(
+        'SELECT * FROM broker_affiliate_intelligence WHERE broker_id = ?',
+        brokerId
+      ))!;
+    }
+
+    const canAccessPrivateOwnerData = ['super_admin', 'commercial', 'compliance'].includes(admin.role);
+
+    const [
+      globalCommercialActive,
+      entities,
+      relationships,
+      network,
+      availableNetworks,
+      evidence,
+      lifecycleEvents,
+      tasks,
+      profiles,
+      channels,
+    ] = await Promise.all([
+      isGlobalCommercialActive(db),
+      db.all(
+        `SELECT le.id, le.legal_name, le.verification_status, j.name as jurisdiction_name, j.iso2,
+                rl.licence_number, r.abbreviation as regulator_abbr
+         FROM legal_entities le
+         JOIN jurisdictions j ON j.id = le.jurisdiction_id
+         LEFT JOIN regulatory_licences rl ON rl.legal_entity_id = le.id
+         LEFT JOIN regulators r ON r.id = rl.regulator_id
+         WHERE le.broker_id = ?
+         ORDER BY le.id ASC`,
+        brokerId
+      ),
+      db.all<BrokerPartnershipRecord>(
+        `SELECT bp.*, le.legal_name as legal_entity_name
+         FROM broker_partnerships bp
+         LEFT JOIN legal_entities le ON le.id = bp.legal_entity_id
+         WHERE bp.broker_id = ?
+         ORDER BY bp.is_existing_relationship DESC, bp.id DESC`,
+        brokerId
+      ),
+      intel.affiliate_network_id
+        ? db.get<AffiliateNetworkRecord>('SELECT * FROM affiliate_networks WHERE id = ?', intel.affiliate_network_id)
+        : Promise.resolve(null),
+      db.all('SELECT id, slug, name, network_type FROM affiliate_networks ORDER BY network_type ASC, name ASC'),
+      db.all('SELECT * FROM partnership_evidence WHERE broker_id = ? ORDER BY verification_date DESC, id DESC', brokerId),
+      db.all('SELECT * FROM partnership_lifecycle_events WHERE broker_id = ? ORDER BY id DESC LIMIT 50', brokerId),
+      db.all('SELECT * FROM partnership_research_tasks WHERE broker_id = ? ORDER BY id DESC', brokerId),
+      canAccessPrivateOwnerData
+        ? db.all<PartnerProfileRecord>('SELECT * FROM partner_profiles ORDER BY is_preferred DESC, id ASC')
+        : Promise.resolve([] as PartnerProfileRecord[]),
+      canAccessPrivateOwnerData
+        ? db.all<MarketingChannelRecord>('SELECT * FROM marketing_channels ORDER BY id ASC')
+        : Promise.resolve([] as MarketingChannelRecord[]),
+    ]);
+
+    const visibleRelationships = canAccessPrivateOwnerData
+      ? relationships
+      : relationships.map((r) => ({
+          ...r,
+          applicant_identity: '[Restricted to Commercial / Compliance / Super Admin]',
+          external_affiliate_id: '',
+          negotiated_terms_summary: '[Restricted to Commercial / Compliance / Super Admin]',
+          notes: 'Existing partnership recorded (private commercial details restricted for researcher role).',
+        }));
+
+    const applicationPackage = canAccessPrivateOwnerData
+      ? buildApplicationPackage({
+          intel,
+          brokerName: broker.name,
+          brokerSlug: broker.slug,
+          profiles,
+          channels,
+          existingRelationships: relationships,
+          network: network || null,
+        })
+      : null;
+
+    let affiliateLink: Record<string, unknown> | null = null;
+    if (canAccessPrivateOwnerData) {
+      const linkRow = await db.get<any>(
+        `SELECT rl.*, ap.agreement_status, ap.promotional_restrictions
+         FROM referral_links rl
+         LEFT JOIN affiliate_programmes ap ON ap.id = rl.programme_id
+         WHERE rl.broker_id = ?
+         ORDER BY rl.link_enabled DESC, rl.updated_at DESC, rl.id DESC
+         LIMIT 1`,
+        brokerId
+      );
+      const primaryRel = relationships[0] || null;
+      const preservedExistingWebsiteUrl = /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(
+        broker.official_website || ''
+      )
+        ? broker.official_website
+        : null;
+
+      const deriveApprovalStatus = (): 'approved' | 'pending' | 'suspended' | 'terminated' => {
+        if (linkRow?.agreement_status === 'suspended' || primaryRel?.lifecycle_state === 'partnership_suspended') {
+          return 'suspended';
+        }
+        if (linkRow?.agreement_status === 'expired' || primaryRel?.lifecycle_state === 'partnership_terminated') {
+          return 'terminated';
+        }
+        if (
+          linkRow?.agreement_status === 'active' ||
+          Number(linkRow?.link_enabled) === 1 ||
+          primaryRel?.lifecycle_state === 'partnership_approved' ||
+          primaryRel?.lifecycle_state === 'partnership_active' ||
+          preservedExistingWebsiteUrl
+        ) {
+          return 'approved';
+        }
+        return 'pending';
+      };
+
+      affiliateLink = {
+        id: linkRow?.id ?? null,
+        programmeId: linkRow?.programme_id ?? null,
+        referralCode: linkRow?.referral_code ?? null,
+        referralUrl: linkRow?.destination_url ?? '',
+        enabled: Number(linkRow?.link_enabled) === 1,
+        approvalStatus: deriveApprovalStatus(),
+        applicantType: primaryRel?.applicant_type || (intel.preferred_applicant_type === 'individual' ? 'individual' : 'corporate'),
+        externalAffiliateId: primaryRel?.external_affiliate_id || '',
+        restrictionsNote: linkRow?.promotional_restrictions || intel.promotional_restrictions || '',
+        disclosure: linkRow?.required_disclosure || '',
+        riskWarning: linkRow?.required_risk_warning || '',
+        publicRedirectPath: linkRow?.referral_code ? `/api/referrals/go/${linkRow.referral_code}` : null,
+        preservedExistingWebsiteUrl,
+        updatedAt: linkRow?.updated_at ?? primaryRel?.updated_at ?? null,
+      };
+    }
+
+    const activeLinkRow = await db.get<{ c: number }>(
+      'SELECT COUNT(*) as c FROM referral_links WHERE broker_id = ? AND link_enabled = 1',
+      brokerId
+    );
+    const hasPreservedWebsiteLink = /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(
+      broker.official_website || ''
+    );
+    const hasLivePublicLink = Number(activeLinkRow?.c ?? 0) > 0 || hasPreservedWebsiteLink;
+    const simpleStatus = mapLifecycleToSimpleStatus(intel.lifecycle_state, hasLivePublicLink);
+
+    return adminJson({
+      globalCommercialActive,
+      broker,
+      intelligence: { ...intel, simple_status: simpleStatus },
+      simpleStatus,
+      simpleStatusLabel: SIMPLE_STATUS_LABELS[simpleStatus],
+      hasLivePublicLink,
+      allowedNextStates: getAllowedNextStates(intel.lifecycle_state),
+      entities,
+      relationships: visibleRelationships,
+      network: network || null,
+      availableNetworks,
+      evidence,
+      lifecycleEvents,
+      tasks,
+      applicationPackage,
+      affiliateLink,
+    });
+  }
+
+  // 2B. SIMPLE OWNER-CONTROLLED AFFILIATE LINK SAVE / PUBLISH / UPDATE
+  const affiliateLinkMatch = pathname.match(/^\/api\/admin\/partnerships\/brokers\/(\d+)\/affiliate-link$/);
+  if (method === 'PUT' && affiliateLinkMatch) {
+    const denied = denyRole('commercial');
+    if (denied) return denied;
+    const brokerId = Number(affiliateLinkMatch[1]);
+
+    const schema = z.object({
+      applicantType: z.enum(['corporate', 'individual']).default('corporate'),
+      approvalStatus: z.enum(['approved', 'pending', 'suspended', 'terminated']).default('approved'),
+      referralUrl: z.string().trim().max(600),
+      enabled: z.boolean().default(false),
+      externalAffiliateId: z.string().trim().max(120).optional().default(''),
+      restrictionsNote: z.string().trim().max(1500).optional().default(''),
+      disclosure: z.string().trim().max(1000).optional().default(''),
+      riskWarning: z.string().trim().max(1000).optional().default(''),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid affiliate link payload.' }, 400);
+
+    const d = parsed.data;
+    if (d.enabled && d.approvalStatus !== 'approved') {
+      return adminJson(
+        { error: 'Partnership approval status must be set to Approved before enabling the public affiliate link.' },
+        400
+      );
+    }
+    if ((d.enabled || d.referralUrl.length > 0) && !isSafeHttpUrl(d.referralUrl)) {
+      return adminJson({ error: 'Affiliate referral URL must be a valid http:// or https:// address.' }, 400);
+    }
+    if (d.enabled && !d.referralUrl) {
+      return adminJson({ error: 'An approved affiliate referral URL is required before enabling the link.' }, 400);
+    }
+
+    const broker = await db.get<{ id: number; slug: string; name: string; official_website: string }>(
+      'SELECT id, slug, name, official_website FROM brokers WHERE id = ?',
+      brokerId
+    );
+    if (!broker) return adminJson({ error: 'Broker not found.' }, 404);
+
+    const intel = await db.get<{ id: number; programme_name: string; lifecycle_state: string }>(
+      'SELECT id, programme_name, lifecycle_state FROM broker_affiliate_intelligence WHERE broker_id = ?',
+      brokerId
+    );
+
+    const agreementStatus =
+      d.approvalStatus === 'approved'
+        ? 'active'
+        : d.approvalStatus === 'suspended'
+        ? 'suspended'
+        : d.approvalStatus === 'terminated'
+        ? 'expired'
+        : 'pending';
+    const nextLifecycleState: PartnershipLifecycleState = d.enabled
+      ? 'partnership_active'
+      : d.approvalStatus === 'suspended'
+      ? 'partnership_suspended'
+      : d.approvalStatus === 'terminated'
+      ? 'partnership_terminated'
+      : d.approvalStatus === 'approved'
+      ? 'partnership_approved'
+      : 'awaiting_broker_approval';
+
+    const defaultDisclosure =
+      d.disclosure ||
+      'Affiliate disclosure: Your Market Gateway may earn a referral fee if you open an account via an enabled partner link. Commercial relationships do not influence our independent research, regulatory assessments, or broker rankings.';
+    const defaultRiskWarning =
+      d.riskWarning ||
+      'Trading leveraged financial instruments (including forex and CFDs) carries a high risk of losing money rapidly. Ensure you understand how these products work and whether you can afford to take the high risk of losing your money.';
+
+    const existingProg = await db.get<{ id: number }>(
+      'SELECT id FROM affiliate_programmes WHERE broker_id = ? ORDER BY id DESC LIMIT 1',
+      brokerId
+    );
+    const entityRow =
+      (await db.get<{ id: number; jurisdiction_id: number }>(
+        'SELECT id, jurisdiction_id FROM legal_entities WHERE broker_id = ? ORDER BY id ASC LIMIT 1',
+        brokerId
+      )) ||
+      (await db.get<{ id: number; jurisdiction_id: number }>(
+        'SELECT id, jurisdiction_id FROM legal_entities ORDER BY id ASC LIMIT 1'
+      ))!;
+    const productRow =
+      (await db.get<{ id: number }>("SELECT id FROM financial_products WHERE slug IN ('forex','cfds') ORDER BY id ASC LIMIT 1")) ||
+      (await db.get<{ id: number }>('SELECT id FROM financial_products ORDER BY id ASC LIMIT 1'))!;
+
+    let programmeId = existingProg?.id ?? 0;
+    if (existingProg) {
+      await db.run(
+        `UPDATE affiliate_programmes
+         SET agreement_status = ?, compliance_status = ?, campaign_enabled = ?,
+             affiliate_id = ?, promotional_restrictions = ?,
+             required_disclosure = ?, required_risk_warning = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+        agreementStatus,
+        d.approvalStatus === 'approved' ? 'approved' : 'pending',
+        d.enabled ? 1 : 0,
+        d.externalAffiliateId,
+        d.restrictionsNote,
+        defaultDisclosure,
+        defaultRiskWarning,
+        programmeId
+      );
+    } else {
+      const progInfo = await db.run(
+        `INSERT INTO affiliate_programmes (
+          broker_id, legal_entity_id, programme_name, affiliate_id,
+          agreement_status, compliance_status, promotional_restrictions,
+          required_disclosure, required_risk_warning, campaign_enabled, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        brokerId,
+        entityRow.id,
+        intel?.programme_name || `${broker.name} Partner Programme`,
+        d.externalAffiliateId,
+        agreementStatus,
+        d.approvalStatus === 'approved' ? 'approved' : 'pending',
+        d.restrictionsNote,
+        defaultDisclosure,
+        defaultRiskWarning,
+        d.enabled ? 1 : 0,
+        'Managed directly via YMG Owner Partnership Dashboard.'
+      );
+      programmeId = progInfo.lastInsertRowid;
+    }
+
+    let linkId = 0;
+    let referralCode = `${broker.slug}-partner`;
+    const existingLink = await db.get<{ id: number; referral_code: string }>(
+      'SELECT id, referral_code FROM referral_links WHERE broker_id = ? ORDER BY link_enabled DESC, id DESC LIMIT 1',
+      brokerId
+    );
+    if (existingLink) {
+      linkId = existingLink.id;
+      referralCode = existingLink.referral_code;
+      await db.run(
+        `UPDATE referral_links
+         SET programme_id = ?, destination_url = ?, link_enabled = ?, compliance_approved = ?,
+             required_disclosure = ?, required_risk_warning = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+        programmeId,
+        d.referralUrl,
+        d.enabled ? 1 : 0,
+        d.approvalStatus === 'approved' ? 1 : 0,
+        defaultDisclosure,
+        defaultRiskWarning,
+        linkId
+      );
+    } else if (d.referralUrl) {
+      const codeTaken = await db.get('SELECT id FROM referral_links WHERE referral_code = ?', referralCode);
+      if (codeTaken) referralCode = `${broker.slug}-partner-${Date.now().toString(36)}`;
+      const linkInfo = await db.run(
+        `INSERT INTO referral_links (
+          programme_id, broker_id, legal_entity_id, jurisdiction_id, product_id,
+          customer_category, referral_code, campaign_name, destination_url,
+          link_enabled, compliance_approved, required_disclosure, required_risk_warning
+        ) VALUES (?, ?, ?, ?, ?, 'retail', ?, ?, ?, ?, ?, ?, ?)`,
+        programmeId,
+        brokerId,
+        entityRow.id,
+        entityRow.jurisdiction_id,
+        productRow.id,
+        referralCode,
+        `${broker.name} Owner Partner Link`,
+        d.referralUrl,
+        d.enabled ? 1 : 0,
+        d.approvalStatus === 'approved' ? 1 : 0,
+        defaultDisclosure,
+        defaultRiskWarning
+      );
+      linkId = linkInfo.lastInsertRowid;
+    }
+
+    const existingRel = await db.get<{ id: number }>(
+      'SELECT id FROM broker_partnerships WHERE broker_id = ? ORDER BY is_existing_relationship DESC, id ASC LIMIT 1',
+      brokerId
+    );
+    const applicantIdentity = d.applicantType === 'corporate' ? 'Topquest Limited' : 'Owner Individual Account';
+    if (existingRel) {
+      await db.run(
+        `UPDATE broker_partnerships
+         SET applicant_type = ?, existing_affiliate_programme_id = ?,
+             external_affiliate_id = CASE WHEN ? != '' THEN ? ELSE external_affiliate_id END,
+             lifecycle_state = ?, referral_link_verified = ?,
+             compliance_review_status = CASE WHEN ? = 'approved' THEN 'approved' ELSE compliance_review_status END,
+             owner_activation_authorised = ?, commercial_activation_eligible = ?,
+             updated_at = datetime('now')
+         WHERE id = ?`,
+        d.applicantType,
+        programmeId,
+        d.externalAffiliateId,
+        d.externalAffiliateId,
+        nextLifecycleState,
+        d.referralUrl ? 1 : 0,
+        d.approvalStatus,
+        d.enabled ? 1 : 0,
+        d.approvalStatus === 'approved' ? 1 : 0,
+        existingRel.id
+      );
+    } else {
+      await db.run(
+        `INSERT INTO broker_partnerships (
+          broker_id, intelligence_id, legal_entity_id, existing_affiliate_programme_id,
+          relationship_name, programme_operator, applicant_type, applicant_identity,
+          provenance, is_existing_relationship, external_affiliate_id,
+          lifecycle_state, commercial_model, referral_link_verified,
+          compliance_review_status, owner_activation_authorised, commercial_activation_eligible,
+          duplicate_guard_key, notes
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ymg_application', 0, ?, ?, 'unconfirmed', ?, ?, ?, ?, ?, ?)`,
+        brokerId,
+        intel?.id ?? null,
+        entityRow.id,
+        programmeId,
+        `${broker.name} — ${d.applicantType === 'corporate' ? 'Corporate' : 'Individual'} Partnership`,
+        intel?.programme_name || `${broker.name} Partner Programme`,
+        d.applicantType,
+        applicantIdentity,
+        d.externalAffiliateId,
+        nextLifecycleState,
+        d.referralUrl ? 1 : 0,
+        d.approvalStatus === 'approved' ? 'approved' : 'not_started',
+        d.enabled ? 1 : 0,
+        d.approvalStatus === 'approved' ? 1 : 0,
+        `${broker.slug}:${d.applicantType}:owner-managed`,
+        d.restrictionsNote
+      );
+    }
+
+    if (intel) {
+      await db.batch([
+        {
+          sql: `UPDATE broker_affiliate_intelligence
+                SET lifecycle_state = ?,
+                    promotional_restrictions = CASE WHEN ? != '' THEN ? ELSE promotional_restrictions END,
+                    updated_at = datetime('now')
+                WHERE id = ?`,
+          params: [nextLifecycleState, d.restrictionsNote, d.restrictionsNote, intel.id],
+        },
+        {
+          sql: `INSERT INTO partnership_lifecycle_events (
+                  broker_id, intelligence_id, from_state, to_state, action_type,
+                  actor_email, actor_role, owner_confirmed, notes
+                ) VALUES (?, ?, ?, ?, 'owner_affiliate_link_update', ?, ?, 1, ?)`,
+          params: [
+            brokerId,
+            intel.id,
+            intel.lifecycle_state,
+            nextLifecycleState,
+            admin.email,
+            admin.role,
+            `Owner saved ${d.applicantType} affiliate link (${d.approvalStatus}, enabled=${d.enabled}).`,
+          ],
+        },
+      ]);
+    }
+
+    await recordAuditLog(db, admin, 'UPSERT_BROKER_AFFILIATE_LINK', 'referral_links', linkId || brokerId, {
+      brokerId,
+      brokerSlug: broker.slug,
+      applicantType: d.applicantType,
+      approvalStatus: d.approvalStatus,
+      enabled: d.enabled,
+      referralCode,
+    });
+
+    return adminJson({
+      ok: true,
+      affiliateLink: {
+        id: linkId || null,
+        programmeId,
+        referralCode: linkId ? referralCode : null,
+        referralUrl: d.referralUrl,
+        enabled: d.enabled,
+        approvalStatus: d.approvalStatus,
+        applicantType: d.applicantType,
+        externalAffiliateId: d.externalAffiliateId,
+        restrictionsNote: d.restrictionsNote,
+        publicRedirectPath: linkId ? `/api/referrals/go/${referralCode}` : null,
+      },
+      lifecycleState: nextLifecycleState,
+    });
+  }
+
+  // 2C. FAST PER-BROKER SUSPEND / REACTIVATE AFFILIATE LINK TOGGLE
+  const affiliateLinkToggleMatch = pathname.match(/^\/api\/admin\/partnerships\/brokers\/(\d+)\/affiliate-link\/toggle$/);
+  if (method === 'POST' && affiliateLinkToggleMatch) {
+    const denied = denyRole('commercial');
+    if (denied) return denied;
+    const brokerId = Number(affiliateLinkToggleMatch[1]);
+
+    const parsed = z
+      .object({ enabled: z.boolean(), reason: z.string().trim().max(400).optional().default('') })
+      .safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid toggle payload.' }, 400);
+
+    const link = await db.get<{ id: number; programme_id: number; referral_code: string; destination_url: string }>(
+      'SELECT id, programme_id, referral_code, destination_url FROM referral_links WHERE broker_id = ? ORDER BY id DESC LIMIT 1',
+      brokerId
+    );
+    if (!link) {
+      return adminJson({ error: 'No affiliate link is configured for this broker yet. Enter an approved affiliate URL first.' }, 404);
+    }
+    if (parsed.data.enabled && !isSafeHttpUrl(link.destination_url)) {
+      return adminJson({ error: 'Cannot enable affiliate link because the saved destination URL is invalid.' }, 400);
+    }
+
+    const nextState: PartnershipLifecycleState = parsed.data.enabled ? 'partnership_active' : 'partnership_suspended';
+    const intel = await db.get<{ id: number; lifecycle_state: string }>(
+      'SELECT id, lifecycle_state FROM broker_affiliate_intelligence WHERE broker_id = ?',
+      brokerId
+    );
+    const stmts: Array<{ sql: string; params?: unknown[] }> = [
+      { sql: "UPDATE referral_links SET link_enabled = ?, updated_at = datetime('now') WHERE id = ?", params: [parsed.data.enabled ? 1 : 0, link.id] },
+      {
+        sql: "UPDATE affiliate_programmes SET campaign_enabled = ?, agreement_status = ?, updated_at = datetime('now') WHERE id = ?",
+        params: [parsed.data.enabled ? 1 : 0, parsed.data.enabled ? 'active' : 'suspended', link.programme_id],
+      },
+      {
+        sql: "UPDATE broker_partnerships SET owner_activation_authorised = ?, lifecycle_state = ?, updated_at = datetime('now') WHERE broker_id = ?",
+        params: [parsed.data.enabled ? 1 : 0, nextState, brokerId],
+      },
+    ];
+    if (intel) {
+      stmts.push(
+        { sql: "UPDATE broker_affiliate_intelligence SET lifecycle_state = ?, updated_at = datetime('now') WHERE id = ?", params: [nextState, intel.id] },
+        {
+          sql: `INSERT INTO partnership_lifecycle_events (
+                  broker_id, intelligence_id, from_state, to_state, action_type,
+                  actor_email, actor_role, owner_confirmed, notes
+                ) VALUES (?, ?, ?, ?, 'owner_affiliate_link_toggle', ?, ?, 1, ?)`,
+          params: [
+            brokerId,
+            intel.id,
+            intel.lifecycle_state,
+            nextState,
+            admin.email,
+            admin.role,
+            parsed.data.reason || (parsed.data.enabled ? 'Owner reactivated broker affiliate link.' : 'Owner suspended broker affiliate link.'),
+          ],
+        }
+      );
+    }
+    await db.batch(stmts);
+    await recordAuditLog(db, admin, 'TOGGLE_BROKER_AFFILIATE_LINK', 'referral_links', link.id, {
+      brokerId,
+      enabled: parsed.data.enabled,
+      reason: parsed.data.reason,
+    });
+
+    return adminJson({
+      ok: true,
+      enabled: parsed.data.enabled,
+      referralCode: link.referral_code,
+      lifecycleState: nextState,
+    });
+  }
+
+  // 2D. DELETE CUSTOM MANAGED AFFILIATE LINK (SUPER_ADMIN ONLY)
+  if (method === 'DELETE' && affiliateLinkMatch) {
+    const denied = denyRole();
+    if (denied) return denied;
+    const brokerId = Number(affiliateLinkMatch[1]);
+    const existing = await db.all<{ id: number; referral_code: string }>(
+      'SELECT id, referral_code FROM referral_links WHERE broker_id = ?',
+      brokerId
+    );
+    if (existing.length === 0) return adminJson({ error: 'No managed affiliate link found for this broker.' }, 404);
+    await db.run('DELETE FROM referral_links WHERE broker_id = ?', brokerId);
+    await recordAuditLog(db, admin, 'DELETE_BROKER_AFFILIATE_LINK', 'referral_links', brokerId, {
+      removedCodes: existing.map((e) => e.referral_code),
+    });
+    return adminJson({ ok: true, removedCount: existing.length });
+  }
+
+  // 3. PATCH BROKER AFFILIATE INTELLIGENCE
+  if (method === 'PATCH' && brokerDetailMatch) {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const brokerId = Number(brokerDetailMatch[1]);
+
+    const schema = z.object({
+      has_affiliate_programme: z.enum(PROGRAMME_AVAILABILITY_STATUSES).optional(),
+      programme_name: z.string().trim().max(200).optional(),
+      programme_operator: z.string().trim().max(200).optional(),
+      contracting_entity_name: z.string().trim().max(240).optional(),
+      affiliate_registration_url: z.string().trim().max(400).optional(),
+      partner_portal_url: z.string().trim().max(400).optional(),
+      ib_programme_url: z.string().trim().max(400).optional(),
+      corporate_application_url: z.string().trim().max(400).optional(),
+      individual_application_url: z.string().trim().max(400).optional(),
+      contact_email: z.string().trim().max(200).optional(),
+      partnership_department_contact: z.string().trim().max(240).optional(),
+      affiliate_network_id: z.number().int().positive().nullable().optional(),
+      tracking_platform_name: z.string().trim().max(120).optional(),
+      partner_countries_accepted: z.string().trim().max(600).optional(),
+      referred_client_countries_accepted: z.string().trim().max(600).optional(),
+      website_publisher_requirements: z.string().trim().max(1000).optional(),
+      min_traffic_requirements: z.string().trim().max(400).optional(),
+      onboarding_procedure: z.string().trim().max(1500).optional(),
+      estimated_approval_time: z.string().trim().max(200).optional(),
+      advertised_commission_summary: z.string().trim().max(1000).optional(),
+      payment_frequency: z.string().trim().max(200).optional(),
+      min_payout_threshold: z.string().trim().max(200).optional(),
+      promotional_restrictions: z.string().trim().max(1500).optional(),
+      financial_promotion_compliance_flag: z.boolean().optional(),
+      terms_url: z.string().trim().max(400).optional(),
+      individual_eligibility_status: z.enum(ELIGIBILITY_STATUSES).optional(),
+      individual_uk_accepted: z.enum(ELIGIBILITY_STATUSES).optional(),
+      corporate_eligibility_status: z.enum(ELIGIBILITY_STATUSES).optional(),
+      corporate_uk_accepted: z.enum(ELIGIBILITY_STATUSES).optional(),
+      topquest_eligibility_assessment: z.enum(ELIGIBILITY_STATUSES).optional(),
+      preferred_applicant_type: z.enum(['corporate', 'individual', 'review_existing', 'undecided', 'not_applicable']).optional(),
+      preferred_applicant_reasoning: z.string().trim().max(1200).optional(),
+      priority_override: z.enum(PRIORITY_TIERS).nullable().optional(),
+      recommended_next_action: z.string().trim().max(800).optional(),
+      follow_up_date: z.string().trim().max(30).nullable().optional(),
+      verification_status: z.enum(VERIFICATION_STATUSES).optional(),
+      research_confidence: z.enum(['high', 'medium', 'low', 'pending']).optional(),
+      research_limitations: z.string().trim().max(1500).optional(),
+    });
+
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid affiliate intelligence update payload.' }, 400);
+
+    const d = parsed.data;
+    if (
+      [
+        d.affiliate_registration_url,
+        d.partner_portal_url,
+        d.ib_programme_url,
+        d.corporate_application_url,
+        d.individual_application_url,
+        d.terms_url,
+      ].some((u) => !isOptionalSafeUrl(u))
+    ) {
+      return adminJson({ error: 'All provided URLs must use http:// or https://.' }, 400);
+    }
+
+    const existing = await db.get<BrokerAffiliateIntelligenceRecord>(
+      'SELECT * FROM broker_affiliate_intelligence WHERE broker_id = ?',
+      brokerId
+    );
+    if (!existing) return adminJson({ error: 'Broker affiliate intelligence record not found.' }, 404);
+
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    for (const [k, v] of Object.entries(d)) {
+      if (v === undefined) continue;
+      if (k === 'financial_promotion_compliance_flag') {
+        updates.push('financial_promotion_compliance_flag = ?');
+        values.push(v ? 1 : 0);
+      } else {
+        updates.push(`${k} = ?`);
+        values.push(v);
+      }
+    }
+    if (updates.length > 0) {
+      updates.push("last_researched_at = date('now')");
+      updates.push("updated_at = datetime('now')");
+      values.push(brokerId);
+      await db.run(`UPDATE broker_affiliate_intelligence SET ${updates.join(', ')} WHERE broker_id = ?`, ...values);
+    }
+
+    const updated = (await db.get<BrokerAffiliateIntelligenceRecord>(
+      'SELECT * FROM broker_affiliate_intelligence WHERE broker_id = ?',
+      brokerId
+    ))!;
+    const [exRow, entRow, net] = await Promise.all([
+      db.get<{ c: number }>('SELECT COUNT(*) as c FROM broker_partnerships WHERE broker_id = ? AND is_existing_relationship = 1', brokerId),
+      db.get<{ c: number }>("SELECT COUNT(*) as c FROM legal_entities WHERE broker_id = ? AND verification_status = 'verified'", brokerId),
+      updated.affiliate_network_id
+        ? db.get<AffiliateNetworkRecord>('SELECT * FROM affiliate_networks WHERE id = ?', updated.affiliate_network_id)
+        : Promise.resolve(null),
+    ]);
+
+    const prio = computePartnershipPriority({
+      intel: updated,
+      hasExistingRelationship: Number(exRow?.c ?? 0) > 0,
+      network: net || null,
+      verifiedEntityCount: Number(entRow?.c ?? 1),
+    });
+
+    await db.run(
+      `UPDATE broker_affiliate_intelligence SET priority_score = ?, priority_tier = ?, priority_explanation = ?, updated_at = datetime('now') WHERE broker_id = ?`,
+      prio.score,
+      prio.tier,
+      prio.explanation,
+      brokerId
+    );
+
+    await recordAuditLog(db, admin, 'UPDATE_PARTNERSHIP_INTELLIGENCE', 'broker_affiliate_intelligence', brokerId, d);
+    return adminJson({ ok: true, priority: prio });
+  }
+
+  // 4. SIMPLIFIED DIRECT PARTNERSHIP STATUS UPDATE (Phase 4A.1)
+  const transitionMatch = pathname.match(/^\/api\/admin\/partnerships\/brokers\/(\d+)\/transition$/);
+  if (method === 'POST' && transitionMatch) {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const brokerId = Number(transitionMatch[1]);
+
+    const schema = z
+      .object({
+        simpleStatus: z.enum(SIMPLE_PARTNERSHIP_STATUSES).optional(),
+        toState: z.enum(LIFECYCLE_STATES).optional(),
+        partnershipId: z.number().int().positive().nullable().optional(),
+        ownerConfirmed: z.boolean().optional().default(true),
+        applicationDate: z.string().trim().max(30).optional().default(''),
+        expectedResponseDate: z.string().trim().max(30).optional().default(''),
+        confirmationReference: z.string().trim().max(200).optional().default(''),
+        evidenceReference: z.string().trim().max(500).optional().default(''),
+        nextAction: z.string().trim().max(600).optional().default(''),
+        notes: z.string().trim().max(1500).optional().default(''),
+      })
+      .refine((d) => Boolean(d.simpleStatus || d.toState), {
+        message: 'Either simpleStatus or toState is required.',
+      });
+
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid partnership status update payload.' }, 400);
+
+    const d = parsed.data;
+    const targetState: PartnershipLifecycleState = d.simpleStatus
+      ? SIMPLE_TO_CANONICAL_LIFECYCLE[d.simpleStatus]
+      : d.toState!;
+
+    const broker = await db.get<{ id: number; slug: string; name: string; official_website: string }>(
+      'SELECT id, slug, name, official_website FROM brokers WHERE id = ?',
+      brokerId
+    );
+    if (!broker) return adminJson({ error: 'Broker not found.' }, 404);
+
+    const intel = await db.get<BrokerAffiliateIntelligenceRecord>(
+      'SELECT * FROM broker_affiliate_intelligence WHERE broker_id = ?',
+      brokerId
+    );
+    if (!intel) return adminJson({ error: 'Broker affiliate intelligence record not found.' }, 404);
+
+    const partnership = d.partnershipId
+      ? await db.get<BrokerPartnershipRecord>(
+          'SELECT * FROM broker_partnerships WHERE id = ? AND broker_id = ?',
+          d.partnershipId,
+          brokerId
+        )
+      : undefined;
+    if (d.partnershipId && !partnership) {
+      return adminJson({ error: 'Referenced partnership record not found for this broker.' }, 404);
+    }
+
+    if (
+      (targetState === 'commercial_activation_authorised' || targetState === 'partnership_active') &&
+      !['super_admin', 'commercial'].includes(admin.role)
+    ) {
+      return adminJson({ error: 'Only Super Admin or Commercial role may set Active publication status.' }, 403);
+    }
+
+    const fromState = (partnership ? partnership.lifecycle_state : intel.lifecycle_state) as PartnershipLifecycleState;
+    const [globalActive, activeLinkRow] = await Promise.all([
+      isGlobalCommercialActive(db),
+      db.get<{ c: number }>('SELECT COUNT(*) as c FROM referral_links WHERE broker_id = ? AND link_enabled = 1', brokerId),
+    ]);
+    const hasPreservedLink = /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(
+      broker.official_website || ''
+    );
+    const hasLivePublicLink = Number(activeLinkRow?.c ?? 0) > 0 || hasPreservedLink;
+
+    const check = validateLifecycleTransition({
+      fromState,
+      toState: targetState,
+      ownerConfirmed: d.ownerConfirmed,
+      globalCommercialActive: globalActive,
+      hasLivePublicLink,
+    });
+    if (!check.allowed) {
+      return adminJson({ error: check.reason, requiresOwnerConfirmation: check.requiresOwnerConfirmation }, 400);
+    }
+
+    const referenceText = d.confirmationReference || d.evidenceReference || '';
+    const noteParts: string[] = [];
+    if (d.applicationDate) noteParts.push(`Application date: ${d.applicationDate}`);
+    if (d.expectedResponseDate) noteParts.push(`Expected response: ${d.expectedResponseDate}`);
+    if (d.nextAction) noteParts.push(`Next action: ${d.nextAction}`);
+    if (d.notes) noteParts.push(d.notes);
+    const combinedNotes = noteParts.join(' · ');
+
+    const isPausingOrEnding = targetState === 'partnership_suspended' || targetState === 'partnership_terminated';
+
+    const statements: Array<{ sql: string; params?: unknown[] }> = [];
+    if (partnership) {
+      statements.push({
+        sql: `UPDATE broker_partnerships
+              SET lifecycle_state = ?,
+                  follow_up_date = CASE WHEN ? != '' THEN ? ELSE follow_up_date END,
+                  updated_at = datetime('now')
+              WHERE id = ?`,
+        params: [targetState, d.expectedResponseDate, d.expectedResponseDate, partnership.id],
+      });
+    }
+    statements.push({
+      sql: `UPDATE broker_affiliate_intelligence
+            SET lifecycle_state = ?,
+                follow_up_date = CASE WHEN ? != '' THEN ? ELSE follow_up_date END,
+                recommended_next_action = CASE WHEN ? != '' THEN ? ELSE recommended_next_action END,
+                updated_at = datetime('now')
+            WHERE broker_id = ?`,
+      params: [
+        targetState,
+        d.expectedResponseDate,
+        d.expectedResponseDate,
+        d.nextAction,
+        d.nextAction,
+        brokerId,
+      ],
+    });
+    if (isPausingOrEnding) {
+      statements.push(
+        {
+          sql: "UPDATE referral_links SET link_enabled = 0, updated_at = datetime('now') WHERE broker_id = ?",
+          params: [brokerId],
+        },
+        {
+          sql: "UPDATE affiliate_programmes SET campaign_enabled = 0, agreement_status = ?, updated_at = datetime('now') WHERE broker_id = ?",
+          params: [targetState === 'partnership_terminated' ? 'expired' : 'suspended', brokerId],
+        }
+      );
+    }
+    statements.push({
+      sql: `INSERT INTO partnership_lifecycle_events (
+        broker_id, intelligence_id, partnership_id, from_state, to_state,
+        action_type, actor_email, actor_role, owner_confirmed, evidence_reference, notes
+      ) VALUES (?, ?, ?, ?, ?, 'status_update', ?, ?, ?, ?, ?)`,
+      params: [
+        brokerId,
+        intel.id,
+        partnership?.id ?? null,
+        fromState,
+        targetState,
+        admin.email,
+        admin.role,
+        d.ownerConfirmed ? 1 : 0,
+        referenceText,
+        combinedNotes,
+      ],
+    });
+    await db.batch(statements);
+
+    const effectiveLiveLink = isPausingOrEnding ? hasPreservedLink : hasLivePublicLink;
+    const resolvedSimpleStatus = mapLifecycleToSimpleStatus(targetState, effectiveLiveLink);
+
+    await recordAuditLog(db, admin, 'PARTNERSHIP_LIFECYCLE_TRANSITION', 'broker_affiliate_intelligence', brokerId, {
+      fromState,
+      toState: targetState,
+      simpleStatus: resolvedSimpleStatus,
+      partnershipId: partnership?.id ?? null,
+      applicationDate: d.applicationDate || null,
+      expectedResponseDate: d.expectedResponseDate || null,
+      confirmationReference: referenceText || null,
+      nextAction: d.nextAction || null,
+    });
+    return adminJson({
+      ok: true,
+      fromState,
+      toState: targetState,
+      simpleStatus: resolvedSimpleStatus,
+      simpleStatusLabel: SIMPLE_STATUS_LABELS[resolvedSimpleStatus],
+      hasLivePublicLink: effectiveLiveLink,
+      allowedNextStates: getAllowedNextStates(targetState),
+    });
+  }
+
+  // 5. CREATE RELATIONSHIP (DUPLICATE PROTECTION)
+  if (method === 'POST' && pathname === '/api/admin/partnerships/relationships') {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+
+    const schema = z.object({
+      broker_id: z.number().int().positive(),
+      legal_entity_id: z.number().int().positive().nullable().optional(),
+      affiliate_network_id: z.number().int().positive().nullable().optional(),
+      partner_profile_id: z.number().int().positive().nullable().optional(),
+      relationship_name: z.string().trim().min(2).max(200),
+      programme_operator: z.string().trim().max(200).optional().default(''),
+      contracting_counterparty: z.string().trim().max(240).optional().default(''),
+      applicant_type: z.enum(['individual', 'corporate']),
+      applicant_identity: z.string().trim().min(2).max(200),
+      provenance: z.enum(['owner_supplied', 'ymg_application', 'verified_official', 'network_registration']).default('owner_supplied'),
+      is_existing_relationship: z.boolean().default(false),
+      external_affiliate_id: z.string().trim().max(120).optional().default(''),
+      approved_channels: z.array(z.string().trim().max(120)).optional().default([]),
+      permitted_jurisdictions: z.array(z.string().trim().max(120)).optional().default([]),
+      permitted_products: z.array(z.string().trim().max(120)).optional().default([]),
+      commercial_model: z.enum(COMMERCIAL_MODELS).default('unconfirmed'),
+      negotiated_terms_summary: z.string().trim().max(1500).optional().default(''),
+      follow_up_date: z.string().trim().max(30).nullable().optional(),
+      notes: z.string().trim().max(2000).optional().default(''),
+      allowSeparateArrangement: z.boolean().optional().default(false),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid partnership relationship payload.' }, 400);
+
+    const d = parsed.data;
+    const broker = await db.get<{ id: number; slug: string; name: string }>(
+      'SELECT id, slug, name FROM brokers WHERE id = ?',
+      d.broker_id
+    );
+    if (!broker) return adminJson({ error: 'Broker not found.' }, 404);
+
+    const existingList = await db.all<BrokerPartnershipRecord>('SELECT * FROM broker_partnerships WHERE broker_id = ?', d.broker_id);
+    if (existingList.length > 0 && !d.allowSeparateArrangement) {
+      return adminJson(
+        {
+          error: `Duplicate registration blocked: ${broker.name} already has ${existingList.length} recorded partnership relationship(s).`,
+          existingRelationships: existingList.map((r) => ({
+            id: r.id,
+            relationship_name: r.relationship_name,
+            applicant_type: r.applicant_type,
+            external_affiliate_id: r.external_affiliate_id,
+            provenance: r.provenance,
+          })),
+        },
+        409
+      );
+    }
+
+    const intel = await db.get<{ id: number }>('SELECT id FROM broker_affiliate_intelligence WHERE broker_id = ?', d.broker_id);
+    const lifecycleState: PartnershipLifecycleState = d.is_existing_relationship
+      ? 'existing_partnership_identified'
+      : 'application_preparation_pending';
+    const guardKey = `${broker.slug}:${d.applicant_type}:${d.external_affiliate_id || Date.now().toString(36)}`;
+
+    const info = await db.run(
+      `INSERT INTO broker_partnerships (
+        broker_id, intelligence_id, legal_entity_id, affiliate_network_id, partner_profile_id,
+        relationship_name, programme_operator, contracting_counterparty, applicant_type, applicant_identity,
+        provenance, is_existing_relationship, external_affiliate_id,
+        approved_channels_json, permitted_jurisdictions_json, permitted_products_json,
+        lifecycle_state, commercial_model, negotiated_terms_summary,
+        referral_link_verified, compliance_review_status, owner_activation_authorised, commercial_activation_eligible,
+        duplicate_guard_key, follow_up_date, notes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'not_started', 0, 0, ?, ?, ?)`,
+      d.broker_id,
+      intel?.id ?? null,
+      d.legal_entity_id ?? null,
+      d.affiliate_network_id ?? null,
+      d.partner_profile_id ?? null,
+      d.relationship_name,
+      d.programme_operator,
+      d.contracting_counterparty,
+      d.applicant_type,
+      d.applicant_identity,
+      d.provenance,
+      d.is_existing_relationship ? 1 : 0,
+      d.external_affiliate_id,
+      JSON.stringify(d.approved_channels),
+      JSON.stringify(d.permitted_jurisdictions),
+      JSON.stringify(d.permitted_products),
+      lifecycleState,
+      d.commercial_model,
+      d.negotiated_terms_summary,
+      guardKey,
+      d.follow_up_date ?? null,
+      d.notes
+    );
+
+    if (d.is_existing_relationship && intel) {
+      await db.run(
+        `UPDATE broker_affiliate_intelligence
+         SET lifecycle_state = 'existing_partnership_identified', preferred_applicant_type = 'review_existing', updated_at = datetime('now')
+         WHERE id = ?`,
+        intel.id
+      );
+    }
+
+    await db.run(
+      `INSERT INTO partnership_lifecycle_events (
+        broker_id, intelligence_id, partnership_id, from_state, to_state,
+        action_type, actor_email, actor_role, owner_confirmed, notes
+      ) VALUES (?, ?, ?, '', ?, 'create_relationship', ?, ?, 1, ?)`,
+      d.broker_id,
+      intel?.id ?? null,
+      info.lastInsertRowid,
+      lifecycleState,
+      admin.email,
+      admin.role,
+      `Recorded ${d.provenance} ${d.applicant_type} relationship '${d.relationship_name}'.`
+    );
+
+    await recordAuditLog(db, admin, 'CREATE_BROKER_PARTNERSHIP', 'broker_partnerships', info.lastInsertRowid, {
+      broker_id: d.broker_id,
+      applicant_type: d.applicant_type,
+      provenance: d.provenance,
+    });
+    return adminJson({ id: info.lastInsertRowid, lifecycle_state: lifecycleState }, 201);
+  }
+
+  // 6. PATCH RELATIONSHIP
+  const relPatchMatch = pathname.match(/^\/api\/admin\/partnerships\/relationships\/(\d+)$/);
+  if (method === 'PATCH' && relPatchMatch) {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const id = Number(relPatchMatch[1]);
+
+    const schema = z.object({
+      relationship_name: z.string().trim().min(2).max(200).optional(),
+      applicant_type: z.enum(['individual', 'corporate']).optional(),
+      applicant_identity: z.string().trim().max(200).optional(),
+      contracting_counterparty: z.string().trim().max(240).optional(),
+      external_affiliate_id: z.string().trim().max(120).optional(),
+      approved_channels: z.array(z.string().trim().max(120)).optional(),
+      permitted_jurisdictions: z.array(z.string().trim().max(120)).optional(),
+      permitted_products: z.array(z.string().trim().max(120)).optional(),
+      commercial_model: z.enum(COMMERCIAL_MODELS).optional(),
+      negotiated_terms_summary: z.string().trim().max(1500).optional(),
+      agreement_effective_date: z.string().trim().max(30).nullable().optional(),
+      agreement_expiry_date: z.string().trim().max(30).nullable().optional(),
+      termination_provisions: z.string().trim().max(1000).optional(),
+      referral_link_verified: z.boolean().optional(),
+      compliance_review_status: z.enum(['not_started', 'pending', 'legal_review_flagged', 'approved', 'rejected']).optional(),
+      owner_activation_authorised: z.boolean().optional(),
+      follow_up_date: z.string().trim().max(30).nullable().optional(),
+      notes: z.string().trim().max(2000).optional(),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid partnership update payload.' }, 400);
+
+    const existing = await db.get<BrokerPartnershipRecord>('SELECT * FROM broker_partnerships WHERE id = ?', id);
+    if (!existing) return adminJson({ error: 'Partnership record not found.' }, 404);
+
+    if (parsed.data.compliance_review_status && !['compliance', 'super_admin'].includes(admin.role)) {
+      return adminJson({ error: 'Only Compliance or Super Admin may modify compliance review status.' }, 403);
+    }
+    if (parsed.data.owner_activation_authorised === true) {
+      if (admin.role !== 'super_admin') return adminJson({ error: 'Only Super Admin may authorise commercial activation.' }, 403);
+      if (!(await isGlobalCommercialActive(db))) {
+        return adminJson(
+          { error: 'Cannot authorise partnership activation while Global Platform commercial switch is disabled (fail-closed safeguard).' },
+          400
+        );
+      }
+    }
+
+    const d = parsed.data;
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    if (d.relationship_name !== undefined) { updates.push('relationship_name = ?'); values.push(d.relationship_name); }
+    if (d.applicant_type !== undefined) { updates.push('applicant_type = ?'); values.push(d.applicant_type); }
+    if (d.applicant_identity !== undefined) { updates.push('applicant_identity = ?'); values.push(d.applicant_identity); }
+    if (d.contracting_counterparty !== undefined) { updates.push('contracting_counterparty = ?'); values.push(d.contracting_counterparty); }
+    if (d.external_affiliate_id !== undefined) { updates.push('external_affiliate_id = ?'); values.push(d.external_affiliate_id); }
+    if (d.approved_channels !== undefined) { updates.push('approved_channels_json = ?'); values.push(JSON.stringify(d.approved_channels)); }
+    if (d.permitted_jurisdictions !== undefined) { updates.push('permitted_jurisdictions_json = ?'); values.push(JSON.stringify(d.permitted_jurisdictions)); }
+    if (d.permitted_products !== undefined) { updates.push('permitted_products_json = ?'); values.push(JSON.stringify(d.permitted_products)); }
+    if (d.commercial_model !== undefined) { updates.push('commercial_model = ?'); values.push(d.commercial_model); }
+    if (d.negotiated_terms_summary !== undefined) { updates.push('negotiated_terms_summary = ?'); values.push(d.negotiated_terms_summary); }
+    if (d.agreement_effective_date !== undefined) { updates.push('agreement_effective_date = ?'); values.push(d.agreement_effective_date); }
+    if (d.agreement_expiry_date !== undefined) { updates.push('agreement_expiry_date = ?'); values.push(d.agreement_expiry_date); }
+    if (d.termination_provisions !== undefined) { updates.push('termination_provisions = ?'); values.push(d.termination_provisions); }
+    if (d.referral_link_verified !== undefined) { updates.push('referral_link_verified = ?'); values.push(d.referral_link_verified ? 1 : 0); }
+    if (d.compliance_review_status !== undefined) { updates.push('compliance_review_status = ?'); values.push(d.compliance_review_status); }
+    if (d.owner_activation_authorised !== undefined) { updates.push('owner_activation_authorised = ?'); values.push(d.owner_activation_authorised ? 1 : 0); }
+    if (d.follow_up_date !== undefined) { updates.push('follow_up_date = ?'); values.push(d.follow_up_date); }
+    if (d.notes !== undefined) { updates.push('notes = ?'); values.push(d.notes); }
+
+    if (updates.length > 0) {
+      updates.push("updated_at = datetime('now')");
+      values.push(id);
+      await db.run(`UPDATE broker_partnerships SET ${updates.join(', ')} WHERE id = ?`, ...values);
+      await recordAuditLog(db, admin, 'UPDATE_BROKER_PARTNERSHIP', 'broker_partnerships', id, d);
+    }
+    return adminJson({ ok: true });
+  }
+
+  // 7. EVIDENCE
+  if (method === 'POST' && pathname === '/api/admin/partnerships/evidence') {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const schema = z.object({
+      broker_id: z.number().int().positive().nullable().optional(),
+      partnership_id: z.number().int().positive().nullable().optional(),
+      affiliate_network_id: z.number().int().positive().nullable().optional(),
+      source_type: z
+        .enum([
+          'official_broker_website',
+          'official_affiliate_page',
+          'official_partner_portal',
+          'official_terms',
+          'official_network_page',
+          'regulatory_authority',
+          'owner_supplied',
+          'secondary_lead',
+        ])
+        .default('official_affiliate_page'),
+      source_url: z.string().trim().url().max(500),
+      source_title: z.string().trim().max(240).optional().default(''),
+      verified_fact: z.string().trim().min(5).max(1500),
+      confidence: z.enum(['high', 'medium', 'low']).default('medium'),
+      verification_date: z.string().trim().min(8).max(20).optional(),
+      review_due_date: z.string().trim().max(20).nullable().optional(),
+      status: z.enum(['verified', 'owner_supplied_unverified', 'secondary_lead', 'stale', 'conflicting']).default('verified'),
+      notes: z.string().trim().max(1000).optional().default(''),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success || !isSafeHttpUrl(parsed.data.source_url)) {
+      return adminJson({ error: 'Invalid partnership evidence payload or unsafe URL.' }, 400);
+    }
+    const d = parsed.data;
+    const intel = d.broker_id
+      ? await db.get<{ id: number }>('SELECT id FROM broker_affiliate_intelligence WHERE broker_id = ?', d.broker_id)
+      : null;
+
+    const info = await db.run(
+      `INSERT INTO partnership_evidence (
+        broker_id, intelligence_id, partnership_id, affiliate_network_id,
+        source_type, source_url, source_title, verified_fact, confidence,
+        verification_date, review_due_date, status, notes, recorded_by
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      d.broker_id ?? null,
+      intel?.id ?? null,
+      d.partnership_id ?? null,
+      d.affiliate_network_id ?? null,
+      d.source_type,
+      d.source_url,
+      d.source_title,
+      d.verified_fact,
+      d.confidence,
+      d.verification_date || new Date().toISOString().slice(0, 10),
+      d.review_due_date ?? null,
+      d.status,
+      d.notes,
+      admin.email
+    );
+    await recordAuditLog(db, admin, 'CREATE_PARTNERSHIP_EVIDENCE', 'partnership_evidence', info.lastInsertRowid, {
+      broker_id: d.broker_id ?? null,
+    });
+    return adminJson({ id: info.lastInsertRowid }, 201);
+  }
+
+  // 8. NETWORKS
+  if (method === 'GET' && pathname === '/api/admin/partnerships/networks') {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const [networks, links] = await Promise.all([
+      db.all<AffiliateNetworkRecord>('SELECT * FROM affiliate_networks ORDER BY network_type ASC, name ASC'),
+      db.all<{ affiliate_network_id: number; broker_id: number; broker_name: string; broker_slug: string; lifecycle_state: string; corporate_eligibility_status: string; priority_tier: string }>(
+        `SELECT bai.affiliate_network_id, b.id as broker_id, b.name as broker_name, b.slug as broker_slug,
+                bai.lifecycle_state, bai.corporate_eligibility_status, bai.priority_tier
+         FROM broker_affiliate_intelligence bai
+         JOIN brokers b ON b.id = bai.broker_id
+         WHERE bai.affiliate_network_id IS NOT NULL AND b.publication_status = 'published'
+         ORDER BY b.name ASC`
+      ),
+    ]);
+    const byNetwork = new Map<number, typeof links>();
+    for (const l of links) {
+      const arr = byNetwork.get(l.affiliate_network_id) || [];
+      arr.push(l);
+      byNetwork.set(l.affiliate_network_id, arr);
+    }
+    return adminJson({
+      networks: networks.map((n) => ({
+        ...n,
+        participating_broker_count: (byNetwork.get(n.id) || []).length,
+        participating_brokers: byNetwork.get(n.id) || [],
+      })),
+    });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/partnerships/networks') {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const schema = z.object({
+      name: z.string().trim().min(2).max(160),
+      network_type: z.enum(['shared_network', 'tracking_platform', 'group_hub']).default('shared_network'),
+      official_website: z.string().trim().url().max(400),
+      publisher_registration_url: z.string().trim().max(400).optional().default(''),
+      individual_eligibility: z.enum(ELIGIBILITY_STATUSES).default('direct_confirmation_required'),
+      corporate_eligibility: z.enum(ELIGIBILITY_STATUSES).default('direct_confirmation_required'),
+      uk_publisher_eligibility: z.enum(ELIGIBILITY_STATUSES).default('direct_confirmation_required'),
+      network_fees: z.string().trim().max(300).optional().default('Direct confirmation required'),
+      comparative_assessment: z.string().trim().max(1500).optional().default(''),
+      notes: z.string().trim().max(1500).optional().default(''),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success || !isSafeHttpUrl(parsed.data.official_website) || !isOptionalSafeUrl(parsed.data.publisher_registration_url)) {
+      return adminJson({ error: 'Invalid affiliate network payload or unsafe URL.' }, 400);
+    }
+    const slug = slugify(parsed.data.name);
+    const dup = await db.get('SELECT id FROM affiliate_networks WHERE slug = ?', slug);
+    if (dup) return adminJson({ error: 'An affiliate network with this name already exists.' }, 409);
+
+    const info = await db.run(
+      `INSERT INTO affiliate_networks (
+        slug, name, network_type, official_website, publisher_registration_url,
+        individual_eligibility, corporate_eligibility, uk_publisher_eligibility,
+        network_fees, comparative_assessment, notes, last_researched_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, date('now'))`,
+      slug,
+      parsed.data.name,
+      parsed.data.network_type,
+      parsed.data.official_website,
+      parsed.data.publisher_registration_url,
+      parsed.data.individual_eligibility,
+      parsed.data.corporate_eligibility,
+      parsed.data.uk_publisher_eligibility,
+      parsed.data.network_fees,
+      parsed.data.comparative_assessment,
+      parsed.data.notes
+    );
+    await recordAuditLog(db, admin, 'CREATE_AFFILIATE_NETWORK', 'affiliate_networks', info.lastInsertRowid, { name: parsed.data.name });
+    return adminJson({ id: info.lastInsertRowid, slug }, 201);
+  }
+
+  // 9. PROFILES & CHANNELS (RESTRICTED TO COMMERCIAL / COMPLIANCE / SUPER ADMIN)
+  if (method === 'GET' && pathname === '/api/admin/partnerships/profiles') {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const [profilesRaw, channels] = await Promise.all([
+      db.all<PartnerProfileRecord>('SELECT * FROM partner_profiles ORDER BY is_preferred DESC, id ASC'),
+      db.all<MarketingChannelRecord>('SELECT * FROM marketing_channels ORDER BY id ASC'),
+    ]);
+    return adminJson({
+      profiles: profilesRaw.map((p) => ({ ...p, computedMissingFields: computeProfileMissingFields(p) })),
+      channels,
+    });
+  }
+
+  if (method === 'PUT' && pathname === '/api/admin/partnerships/profiles') {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const schema = z.object({
+      id: z.number().int().positive(),
+      profile_name: z.string().trim().min(2).max(160).optional(),
+      legal_entity_name: z.string().trim().max(200).optional(),
+      company_registration_number: z.string().trim().max(60).optional(),
+      country_of_incorporation_or_residence: z.string().trim().max(120).optional(),
+      registered_address: z.string().trim().max(400).optional(),
+      authorised_representative: z.string().trim().max(160).optional(),
+      business_email: z.string().trim().max(200).optional(),
+      business_phone: z.string().trim().max(60).optional(),
+      primary_website: z.string().trim().max(300).optional(),
+      business_activities: z.string().trim().max(2000).optional(),
+      professional_background: z.string().trim().max(2000).optional(),
+      trading_education_experience: z.string().trim().max(2000).optional(),
+      affiliate_marketing_experience: z.string().trim().max(2000).optional(),
+      marketing_strategy: z.string().trim().max(2000).optional(),
+      audience_characteristics: z.string().trim().max(2000).optional(),
+      intended_promotional_activities: z.string().trim().max(2000).optional(),
+      website_ownership_statement: z.string().trim().max(1000).optional(),
+      completeness_notes: z.string().trim().max(1000).optional(),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success || !isOptionalSafeUrl(parsed.data.primary_website)) {
+      return adminJson({ error: 'Invalid partner profile payload or unsafe URL.' }, 400);
+    }
+
+    const sensitiveFindings = detectForbiddenSensitiveData(parsed.data as Record<string, unknown>);
+    if (sensitiveFindings.length > 0) {
+      return adminJson(
+        {
+          error: 'Sensitive personal, banking, or credential data is strictly prohibited in YMG partner profiles.',
+          findings: sensitiveFindings,
+        },
+        400
+      );
+    }
+
+    const { id, ...fields } = parsed.data;
+    const existing = await db.get<PartnerProfileRecord>('SELECT * FROM partner_profiles WHERE id = ?', id);
+    if (!existing) return adminJson({ error: 'Partner profile not found.' }, 404);
+
+    const merged = { ...existing, ...fields } as PartnerProfileRecord;
+    const missing = computeProfileMissingFields(merged);
+
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    for (const [k, v] of Object.entries(fields)) {
+      if (v !== undefined) {
+        updates.push(`${k} = ?`);
+        values.push(v);
+      }
+    }
+    updates.push('missing_fields_json = ?');
+    values.push(JSON.stringify(missing));
+    updates.push("last_verified_at = date('now')");
+    updates.push("updated_at = datetime('now')");
+    values.push(id);
+
+    await db.run(`UPDATE partner_profiles SET ${updates.join(', ')} WHERE id = ?`, ...values);
+    await recordAuditLog(db, admin, 'UPDATE_PARTNER_PROFILE', 'partner_profiles', id, { missingCount: missing.length });
+    return adminJson({ ok: true, missingFields: missing });
+  }
+
+  // 10. CHANNELS
+  if (method === 'POST' && pathname === '/api/admin/partnerships/channels') {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const schema = z.object({
+      name: z.string().trim().min(2).max(160),
+      channel_type: z.enum(['website', 'education_brand', 'youtube', 'telegram', 'editorial_content', 'seo_organic', 'other']).default('other'),
+      official_url: z.string().trim().max(400).optional().default(''),
+      description: z.string().trim().max(1500).optional().default(''),
+      audience_size_verified: z.string().trim().max(240).optional().default('Unverified — awaiting owner analytics confirmation'),
+      audience_geography_verified: z.string().trim().max(240).optional().default('Unverified — awaiting owner analytics confirmation'),
+      content_categories: z.array(z.string().trim().max(100)).optional().default([]),
+      traffic_acquisition_methods: z.string().trim().max(600).optional().default(''),
+      intended_promotional_activities: z.string().trim().max(1000).optional().default(''),
+      analytics_verified: z.boolean().optional().default(false),
+      is_approved_for_applications: z.boolean().optional().default(true),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success || !isOptionalSafeUrl(parsed.data.official_url)) {
+      return adminJson({ error: 'Invalid marketing channel payload or unsafe URL.' }, 400);
+    }
+    const slug = slugify(parsed.data.name);
+    const dup = await db.get('SELECT id FROM marketing_channels WHERE slug = ?', slug);
+    if (dup) return adminJson({ error: 'A marketing channel with this name already exists.' }, 409);
+
+    const d = parsed.data;
+    const info = await db.run(
+      `INSERT INTO marketing_channels (
+        slug, name, channel_type, official_url, description,
+        audience_size_verified, audience_geography_verified, content_categories_json,
+        traffic_acquisition_methods, intended_promotional_activities,
+        analytics_verified, is_approved_for_applications, last_verified_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, date('now'))`,
+      slug,
+      d.name,
+      d.channel_type,
+      d.official_url,
+      d.description,
+      d.audience_size_verified,
+      d.audience_geography_verified,
+      JSON.stringify(d.content_categories),
+      d.traffic_acquisition_methods,
+      d.intended_promotional_activities,
+      d.analytics_verified ? 1 : 0,
+      d.is_approved_for_applications ? 1 : 0
+    );
+    await recordAuditLog(db, admin, 'CREATE_MARKETING_CHANNEL', 'marketing_channels', info.lastInsertRowid, { name: d.name });
+    return adminJson({ id: info.lastInsertRowid, slug }, 201);
+  }
+
+  const chanPatchMatch = pathname.match(/^\/api\/admin\/partnerships\/channels\/(\d+)$/);
+  if (method === 'PATCH' && chanPatchMatch) {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const id = Number(chanPatchMatch[1]);
+    const schema = z.object({
+      name: z.string().trim().min(2).max(160).optional(),
+      channel_type: z.enum(['website', 'education_brand', 'youtube', 'telegram', 'editorial_content', 'seo_organic', 'other']).optional(),
+      official_url: z.string().trim().max(400).optional(),
+      description: z.string().trim().max(1500).optional(),
+      audience_size_verified: z.string().trim().max(240).optional(),
+      audience_geography_verified: z.string().trim().max(240).optional(),
+      traffic_acquisition_methods: z.string().trim().max(600).optional(),
+      intended_promotional_activities: z.string().trim().max(1000).optional(),
+      analytics_verified: z.boolean().optional(),
+      is_approved_for_applications: z.boolean().optional(),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success || !isOptionalSafeUrl(parsed.data.official_url)) {
+      return adminJson({ error: 'Invalid marketing channel update.' }, 400);
+    }
+    const d = parsed.data;
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    if (d.name !== undefined) { updates.push('name = ?'); values.push(d.name); }
+    if (d.channel_type !== undefined) { updates.push('channel_type = ?'); values.push(d.channel_type); }
+    if (d.official_url !== undefined) { updates.push('official_url = ?'); values.push(d.official_url); }
+    if (d.description !== undefined) { updates.push('description = ?'); values.push(d.description); }
+    if (d.audience_size_verified !== undefined) { updates.push('audience_size_verified = ?'); values.push(d.audience_size_verified); }
+    if (d.audience_geography_verified !== undefined) { updates.push('audience_geography_verified = ?'); values.push(d.audience_geography_verified); }
+    if (d.traffic_acquisition_methods !== undefined) { updates.push('traffic_acquisition_methods = ?'); values.push(d.traffic_acquisition_methods); }
+    if (d.intended_promotional_activities !== undefined) { updates.push('intended_promotional_activities = ?'); values.push(d.intended_promotional_activities); }
+    if (d.analytics_verified !== undefined) { updates.push('analytics_verified = ?'); values.push(d.analytics_verified ? 1 : 0); }
+    if (d.is_approved_for_applications !== undefined) { updates.push('is_approved_for_applications = ?'); values.push(d.is_approved_for_applications ? 1 : 0); }
+
+    if (updates.length > 0) {
+      updates.push("last_verified_at = date('now')");
+      updates.push("updated_at = datetime('now')");
+      values.push(id);
+      await db.run(`UPDATE marketing_channels SET ${updates.join(', ')} WHERE id = ?`, ...values);
+      await recordAuditLog(db, admin, 'UPDATE_MARKETING_CHANNEL', 'marketing_channels', id, d);
+    }
+    return adminJson({ ok: true });
+  }
+
+  // 11. TASKS & RESUMABLE QUEUE SYNC
+  if (method === 'GET' && pathname === '/api/admin/partnerships/tasks') {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const status = url.searchParams.get('status') || '';
+    const tasks = status
+      ? await db.all(
+          `SELECT prt.*, b.name as broker_name, b.slug as broker_slug, bai.lifecycle_state, bai.priority_tier
+           FROM partnership_research_tasks prt
+           JOIN brokers b ON b.id = prt.broker_id
+           LEFT JOIN broker_affiliate_intelligence bai ON bai.broker_id = prt.broker_id
+           WHERE prt.status = ?
+           ORDER BY CASE prt.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, prt.id DESC`,
+          status
+        )
+      : await db.all(
+          `SELECT prt.*, b.name as broker_name, b.slug as broker_slug, bai.lifecycle_state, bai.priority_tier
+           FROM partnership_research_tasks prt
+           JOIN brokers b ON b.id = prt.broker_id
+           LEFT JOIN broker_affiliate_intelligence bai ON bai.broker_id = prt.broker_id
+           ORDER BY CASE prt.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 WHEN 'blocked_external' THEN 2 ELSE 3 END,
+                    CASE prt.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, prt.id DESC`
+        );
+    return adminJson({ tasks });
+  }
+
+  const taskPatchMatch = pathname.match(/^\/api\/admin\/partnerships\/tasks\/(\d+)$/);
+  if (method === 'PATCH' && taskPatchMatch) {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const id = Number(taskPatchMatch[1]);
+    const schema = z.object({
+      status: z.enum(['open', 'in_progress', 'blocked_external', 'completed', 'dismissed']).optional(),
+      priority: z.enum(['high', 'medium', 'low']).optional(),
+      next_step: z.string().trim().max(600).optional(),
+      due_date: z.string().trim().max(30).nullable().optional(),
+      assigned_to: z.string().trim().max(160).optional(),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid research task update.' }, 400);
+    const updates: string[] = [];
+    const values: unknown[] = [];
+    for (const [k, v] of Object.entries(parsed.data)) {
+      if (v !== undefined) {
+        updates.push(`${k} = ?`);
+        values.push(v);
+      }
+    }
+    if (parsed.data.status === 'completed') updates.push("completed_at = datetime('now')");
+    if (updates.length > 0) {
+      updates.push("updated_at = datetime('now')");
+      values.push(id);
+      await db.run(`UPDATE partnership_research_tasks SET ${updates.join(', ')} WHERE id = ?`, ...values);
+      await recordAuditLog(db, admin, 'UPDATE_RESEARCH_TASK', 'partnership_research_tasks', id, parsed.data);
+    }
+    return adminJson({ ok: true });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/partnerships/tasks/sync-queue') {
+    const denied = denyRole('commercial', 'compliance', 'researcher');
+    if (denied) return denied;
+    const missingBrokers = await db.all<{ id: number; name: string }>(
+      `SELECT b.id, b.name
+       FROM brokers b
+       LEFT JOIN broker_affiliate_intelligence bai ON bai.broker_id = b.id
+       WHERE b.publication_status = 'published' AND bai.id IS NULL`
+    );
+    let queuedNew = 0;
+    for (const b of missingBrokers) {
+      await ensureBrokerQueuedForAffiliateResearchAsync(db, b.id, b.name, admin.email, admin.role);
+      queuedNew++;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const stale = await db.all<{ broker_id: number; name: string }>(
+      `SELECT DISTINCT pe.broker_id, b.name
+       FROM partnership_evidence pe
+       JOIN brokers b ON b.id = pe.broker_id
+       WHERE pe.review_due_date IS NOT NULL AND pe.review_due_date < ?
+         AND NOT EXISTS (
+           SELECT 1 FROM partnership_research_tasks prt
+           WHERE prt.broker_id = pe.broker_id AND prt.task_type = 'stale_evidence' AND prt.status IN ('open','in_progress')
+         )`,
+      today
+    );
+    let queuedStale = 0;
+    for (const s of stale) {
+      await db.run(
+        `INSERT INTO partnership_research_tasks (broker_id, task_type, status, priority, summary, next_step)
+         VALUES (?, 'stale_evidence', 'open', 'medium', ?, ?)`,
+        s.broker_id,
+        `Re-verify affiliate programme terms and eligibility evidence for ${s.name}.`,
+        'Check official partner page and terms for changes and update verification date.'
+      );
+      queuedStale++;
+    }
+    await recordAuditLog(db, admin, 'SYNC_PARTNERSHIP_RESEARCH_QUEUE', 'partnership_research_tasks', '', { queuedNew, queuedStale });
+    return adminJson({ ok: true, queuedNew, queuedStale });
+  }
+
+  // 12. BATCH PREPARATION
+  if (method === 'POST' && pathname === '/api/admin/partnerships/batch/prepare') {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const schema = z.object({
+      brokerIds: z.array(z.number().int().positive()).min(1).max(30),
+    });
+    const parsed = schema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Select between 1 and 30 valid broker IDs for batch preparation.' }, 400);
+
+    const [profiles, channels, networks] = await Promise.all([
+      db.all<PartnerProfileRecord>('SELECT * FROM partner_profiles ORDER BY is_preferred DESC, id ASC'),
+      db.all<MarketingChannelRecord>('SELECT * FROM marketing_channels ORDER BY id ASC'),
+      db.all<AffiliateNetworkRecord>('SELECT * FROM affiliate_networks'),
+    ]);
+    const networksById = new Map(networks.map((n) => [n.id, n]));
+    const packages = [];
+    for (const brokerId of parsed.data.brokerIds) {
+      const [broker, intel, relationships] = await Promise.all([
+        db.get<{ id: number; slug: string; name: string }>('SELECT id, slug, name FROM brokers WHERE id = ?', brokerId),
+        db.get<BrokerAffiliateIntelligenceRecord>('SELECT * FROM broker_affiliate_intelligence WHERE broker_id = ?', brokerId),
+        db.all<BrokerPartnershipRecord>('SELECT * FROM broker_partnerships WHERE broker_id = ?', brokerId),
+      ]);
+      if (!broker || !intel) continue;
+      packages.push(
+        buildApplicationPackage({
+          intel,
+          brokerName: broker.name,
+          brokerSlug: broker.slug,
+          profiles,
+          channels,
+          existingRelationships: relationships,
+          network: intel.affiliate_network_id ? networksById.get(intel.affiliate_network_id) || null : null,
+        })
+      );
+    }
+    await recordAuditLog(db, admin, 'BATCH_PREPARE_APPLICATIONS', 'broker_affiliate_intelligence', '', {
+      count: packages.length,
+    });
+    return adminJson({ generatedAt: new Date().toISOString(), count: packages.length, packages });
+  }
+
+  // 13. EXPORT
+  if (method === 'GET' && pathname === '/api/admin/partnerships/export') {
+    const denied = denyRole('commercial', 'compliance');
+    if (denied) return denied;
+    const format = url.searchParams.get('format') === 'json' ? 'json' : 'csv';
+    const scope = url.searchParams.get('scope') || 'intelligence';
+
+    let rows: Record<string, unknown>[] = [];
+    if (scope === 'partnerships') {
+      rows = await db.all<Record<string, unknown>>(
+        `SELECT bp.id, b.name as broker_name, b.slug as broker_slug, bp.relationship_name,
+                bp.applicant_type, bp.applicant_identity, bp.provenance, bp.is_existing_relationship,
+                bp.external_affiliate_id, bp.lifecycle_state, bp.commercial_model,
+                bp.compliance_review_status, bp.referral_link_verified, bp.owner_activation_authorised,
+                bp.follow_up_date, bp.notes
+         FROM broker_partnerships bp
+         JOIN brokers b ON b.id = bp.broker_id
+         ORDER BY b.name ASC, bp.id ASC`
+      );
+    } else if (scope === 'networks') {
+      rows = await db.all<Record<string, unknown>>(
+        `SELECT id, slug, name, network_type, official_website, publisher_registration_url,
+                individual_eligibility, corporate_eligibility, uk_publisher_eligibility,
+                network_fees, comparative_assessment, verification_status
+         FROM affiliate_networks ORDER BY name ASC`
+      );
+    } else {
+      rows = await db.all<Record<string, unknown>>(
+        `SELECT b.id as broker_id, b.slug as broker_slug, b.name as broker_name,
+                bai.has_affiliate_programme, bai.programme_name, an.name as affiliate_network,
+                bai.tracking_platform_name, bai.affiliate_registration_url, bai.partner_portal_url,
+                bai.corporate_eligibility_status, bai.topquest_eligibility_assessment,
+                bai.individual_eligibility_status, bai.preferred_applicant_type,
+                bai.lifecycle_state, bai.priority_score, COALESCE(bai.priority_override, bai.priority_tier) as effective_priority_tier,
+                bai.advertised_commission_summary, bai.financial_promotion_compliance_flag,
+                bai.verification_status, bai.recommended_next_action, bai.follow_up_date
+         FROM broker_affiliate_intelligence bai
+         JOIN brokers b ON b.id = bai.broker_id
+         LEFT JOIN affiliate_networks an ON an.id = bai.affiliate_network_id
+         WHERE b.publication_status = 'published'
+         ORDER BY bai.priority_score DESC, b.name ASC`
+      );
+    }
+
+    await recordAuditLog(db, admin, 'EXPORT_PARTNERSHIP_DATA', scope, format, { rowCount: rows.length });
+
+    if (format === 'json') {
+      return jsonResponse(
+        { exportedAt: new Date().toISOString(), scope, count: rows.length, rows },
+        200,
+        { ...NO_STORE, 'Content-Disposition': `attachment; filename="ymg-partnerships-${scope}.json"` }
+      );
+    }
+
+    const headers = rows.length > 0 ? Object.keys(rows[0]) : ['empty'];
+    const csvLines = [headers.join(','), ...rows.map((r) => headers.map((h) => escapeSafeCsvCell(r[h])).join(','))];
+    return textResponse(csvLines.join('\n'), 'text/csv; charset=utf-8', 200, {
+      ...NO_STORE,
+      'Content-Disposition': `attachment; filename="ymg-partnerships-${scope}.csv"`,
+    });
+  }
+
+  return adminJson({ error: 'Partnership admin endpoint not found.' }, 404);
+}

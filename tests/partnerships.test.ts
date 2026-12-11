@@ -1473,8 +1473,8 @@ test('14. Migration 0004 full owner-data preservation & live backward compatibil
     )
     .run(pepId);
 
-  // Bootstrap the currently deployed Phase 4A.1 Worker BEFORE applying 0004 to create an authentic owner-enabled affiliate link
-  const pre4bWorkerMod = await import('../backups/ymg-phase4a1-pre-4b/worker/index.ts');
+  // Bootstrap the authentic Phase 4A.1 Worker fixture BEFORE applying 0004 to create an owner-enabled affiliate link
+  const pre4bWorkerMod = await import('./fixtures/phase4a1-worker/index.ts');
   const pre4bWorker = pre4bWorkerMod.default;
   const compatEnv: WorkerEnv = {
     DB: createMockD1(sqlite),

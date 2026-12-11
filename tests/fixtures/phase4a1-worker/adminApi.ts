@@ -17,7 +17,7 @@ import { evaluateReferralLinkById } from './commercialEngine.ts';
 import { escapeCsvCell, jsonResponse, readJsonBody, slugify, textResponse } from './http.ts';
 import {
   ensureBrokerQueuedForAffiliateResearchAsync,
-  handlePartnershipAdminRequest,
+  handlePhase4A1PartnershipAdminRequest as handlePartnershipAdminRequest,
 } from './partnershipApi.ts';
 
 const NO_STORE = {
@@ -478,7 +478,7 @@ export async function handleAdminRequest(
 
   // --- PHASE 4A / 4B GLOBAL AFFILIATE INTELLIGENCE & PARTNERSHIP MANAGEMENT ---
   if (pathname.startsWith('/api/admin/partnerships')) {
-    return await handlePartnershipAdminRequest(request, url, db, admin, env);
+    return await handlePartnershipAdminRequest(request, url, db, admin);
   }
 
   // --- OVERVIEW ---

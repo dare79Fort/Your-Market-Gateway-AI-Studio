@@ -41,6 +41,53 @@ export function createAdminRouter(db: Database.Database): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(db);
 
+  // Enforce non-cacheable, non-indexable headers on all private admin API responses
+  router.use('/api/admin', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    next();
+  });
+
+  // Sliding-window failed-attempt rate limiter for admin authentication endpoints
+  const AUTH_WINDOW_MS = 15 * 60 * 1000;
+  const AUTH_MAX_FAILURES = 8;
+  const authFailures = new Map<string, number[]>();
+
+  function getAuthClientKey(req: { ip?: string; headers: Record<string, unknown> }, email?: string): string[] {
+    const cfIp = typeof req.headers['cf-connecting-ip'] === 'string' ? req.headers['cf-connecting-ip'].trim() : '';
+    const fwd = typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0].trim() : '';
+    const ip = cfIp || fwd || req.ip || 'unknown';
+    const keys = [`ip:${ip}`];
+    const normEmail = (email || '').trim().toLowerCase();
+    if (normEmail) keys.push(`email:${normEmail}`);
+    return keys;
+  }
+
+  function isAuthRateLimited(keys: string[]): boolean {
+    const now = Date.now();
+    for (const key of keys) {
+      const recent = (authFailures.get(key) || []).filter((t) => now - t < AUTH_WINDOW_MS);
+      if (recent.length > 0) authFailures.set(key, recent);
+      else authFailures.delete(key);
+      if (recent.length >= AUTH_MAX_FAILURES) return true;
+    }
+    return false;
+  }
+
+  function recordAuthFailure(keys: string[]): void {
+    const now = Date.now();
+    for (const key of keys) {
+      const recent = (authFailures.get(key) || []).filter((t) => now - t < AUTH_WINDOW_MS);
+      recent.push(now);
+      authFailures.set(key, recent);
+    }
+  }
+
+  function clearAuthFailures(keys: string[]): void {
+    for (const key of keys) authFailures.delete(key);
+  }
+
   // --- AUTHENTICATION & FIRST-RUN BOOTSTRAP ---
   router.get('/api/admin/auth/status', (_req, res) => {
     const userCount = (db.prepare('SELECT COUNT(*) as c FROM admin_users').get() as { c: number }).c;
@@ -95,7 +142,17 @@ export function createAdminRouter(db: Database.Database): Router {
       return;
     }
 
+    const bootKeys = getAuthClientKey(req, parsed.data.email);
+    if (isAuthRateLimited(bootKeys)) {
+      res.setHeader('Retry-After', '900');
+      res.status(429).json({
+        error: 'Too many failed authentication attempts. Please wait 15 minutes before trying again.',
+      });
+      return;
+    }
+
     if ((isProduction || bootstrapSecretConfigured) && !verifyBootstrapSecret(parsed.data.bootstrapSecret || '')) {
+      recordAuthFailure(bootKeys);
       recordAuditLog(
         db,
         { email: parsed.data.email.toLowerCase(), role: 'unauthenticated' },
@@ -169,9 +226,18 @@ export function createAdminRouter(db: Database.Database): Router {
     }
 
     const { email, password } = parsed.data;
+    const rateKeys = getAuthClientKey(req, email);
+    if (isAuthRateLimited(rateKeys)) {
+      res.setHeader('Retry-After', '900');
+      res.status(429).json({
+        error: 'Too many failed login attempts. Please wait 15 minutes before trying again.',
+      });
+      return;
+    }
 
     // 1. Check server-configured master passcode override first
     if (verifyEnvPasscode(password)) {
+      clearAuthFailures(rateKeys);
       const { rawToken, tokenHash } = generateSessionToken();
       const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
       const actorEmail = email || 'master-admin@yourmarketgateway.com';
@@ -191,6 +257,8 @@ export function createAdminRouter(db: Database.Database): Router {
 
     // 2. Check database admin_users with scrypt verification
     if (!email) {
+      recordAuthFailure(rateKeys);
+      recordAuditLog(db, { email: 'unknown', role: 'unauthenticated' }, 'ADMIN_LOGIN_FAILED', 'auth', rateKeys[0], { reason: 'missing_email' });
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
@@ -200,10 +268,13 @@ export function createAdminRouter(db: Database.Database): Router {
       .get(email) as any;
 
     if (!user || !verifyPassword(password, user.password_hash, user.password_salt)) {
+      recordAuthFailure(rateKeys);
+      recordAuditLog(db, { email: email.toLowerCase(), role: 'unauthenticated' }, 'ADMIN_LOGIN_FAILED', 'auth', rateKeys[0], { reason: 'invalid_credentials' });
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
 
+    clearAuthFailures(rateKeys);
     const { rawToken, tokenHash } = generateSessionToken();
     const expiresAt = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
 

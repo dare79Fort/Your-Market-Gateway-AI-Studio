@@ -54,8 +54,24 @@ interface GateEvaluation {
 export function AdminDashboardPage() {
   usePageMeta(
     'Administration Console',
-    'Protected governance, research verification, commercial activation, and database administration for Your Market Gateway.'
+    'Protected governance, research verification, partnership management, and database administration for Your Market Gateway.'
   );
+
+  useEffect(() => {
+    const existing = document.querySelector('meta[name="robots"]');
+    const meta = existing || document.createElement('meta');
+    const prevContent = existing?.getAttribute('content') ?? null;
+    meta.setAttribute('name', 'robots');
+    meta.setAttribute('content', 'noindex, nofollow, noarchive');
+    if (!existing) document.head.appendChild(meta);
+    return () => {
+      if (!existing && meta.parentNode) {
+        meta.parentNode.removeChild(meta);
+      } else if (existing && prevContent !== null) {
+        existing.setAttribute('content', prevContent);
+      }
+    };
+  }, []);
 
   const { adminToken, adminUser, setAdminSession } = useYmg();
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
@@ -654,11 +670,9 @@ export function AdminDashboardPage() {
                     <p className="text-xs text-[#5B6472]">Directly queried from the SQLite relational database.</p>
                   </div>
                   <div className="text-xs font-mono">
-                    Global Commercial State:{' '}
-                    <span className={overview.quality.globalCommercialEnabled ? 'text-[#146C43] font-semibold' : 'text-[#B42318] font-semibold'}>
-                      {overview.quality.globalCommercialEnabled ? 'ENABLED' : 'DISABLED (SAFE DEFAULT)'}
-                    </span>
-                    {' · '}Live Eligible Links: <span className="tabular-nums font-semibold">{overview.quality.liveEligibleReferrals}</span>
+                    Affiliate Publication:{' '}
+                    <span className="text-[#0F1B2D] font-semibold">PER-BROKER OWNER CONTROLLED</span>
+                    {' · '}Managed Live Links: <span className="tabular-nums font-semibold text-[#146C43]">{overview.quality.liveEligibleReferrals}</span>
                   </div>
                 </div>
 
@@ -1605,7 +1619,7 @@ export function AdminDashboardPage() {
               <div className="bg-white border border-[#E6E2DA] p-6">
                 <h2 className="font-serif text-xl text-[#0F1B2D] mb-4">Privacy-Conscious Referral Click Summary</h2>
                 {reports.clickBreakdown.length === 0 ? (
-                  <p className="text-sm text-[#5B6472]">No commercial referral clicks recorded (commercial mode disabled by default).</p>
+                  <p className="text-sm text-[#5B6472]">No managed partner referral clicks recorded yet.</p>
                 ) : (
                   <table className="w-full text-xs text-left border-collapse">
                     <thead>

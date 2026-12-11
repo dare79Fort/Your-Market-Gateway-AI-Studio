@@ -122,8 +122,8 @@ export function MethodologyPage() {
     },
     {
       name: 'Commercially Eligible',
-      visibility: 'Eligible for controlled referral activation (disabled by default)',
-      criteria: 'Meets all Verified Comparison standards AND holds an active signed affiliate agreement, compliance sign-off, and approved jurisdiction-specific disclosures.',
+      visibility: 'Eligible for owner-authorised partner referral links where permitted',
+      criteria: 'Meets all Verified Comparison standards and holds an approved commercial partnership agreement subject to applicable jurisdictional restrictions and mandatory risk disclosures.',
     },
   ];
 
@@ -178,7 +178,7 @@ export function MethodologyPage() {
             YMG does not invent arbitrary 5-star scores, paid "editor’s choice" badges, or hidden ranking boosts. Comparison results are driven strictly by verified jurisdiction availability, entity regulation, product match, and objective account specifications.
           </p>
           <p className="text-sm text-[#334155] leading-relaxed">
-            Future commercial affiliate arrangements are architecturally isolated behind a 9-gate server-side compliance engine and remain disabled by default until legal agreements, jurisdiction permissions, and regulatory disclosures are formally approved.
+            Commercial affiliate partnerships are strictly separated from editorial research and rankings. Authorised partner referral links are controlled server-side, clearly disclosed alongside mandatory risk warnings, and automatically suppressed in restricted jurisdictions.
           </p>
         </div>
       </section>
@@ -241,9 +241,9 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     requiresLegalReview: true,
     sections: [
       {
-        heading: '1. Current Commercial Status',
+        heading: '1. Commercial Partnerships & Compensation',
         paragraphs: [
-          'All commercial affiliate referral links on Your Market Gateway are disabled by default. Where a commercial partnership is formally contracted, compliance-approved, and permitted under local financial promotion laws in the future, YMG may earn a referral fee or commission if you choose to visit a broker via a clearly labelled referral link.',
+          'Your Market Gateway may earn a referral fee or affiliate commission if you choose to visit or open an account with a broker through an enabled partner link on this website. Commercial partnerships do not influence our independent broker research, regulatory verification, or comparison results.',
         ],
       },
       {
@@ -253,9 +253,9 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
         ],
       },
       {
-        heading: '3. Jurisdiction-Compliant Disclosures',
+        heading: '3. Jurisdiction-Compliant Disclosures & Safeguards',
         paragraphs: [
-          'Commercial links are controlled server-side at the broker, legal entity, jurisdiction, product, customer category, and campaign level. If local financial promotion rules restrict commercial referrals in your country or for a given product, commercial links are automatically suppressed.',
+          'Partner referral links are managed server-side and accompanied by clear affiliate disclosures and financial risk warnings. Where local financial promotion rules restrict or prohibit commercial broker referrals in your selected jurisdiction, commercial partner links are automatically suppressed.',
         ],
       },
     ],

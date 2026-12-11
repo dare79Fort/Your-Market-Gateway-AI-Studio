@@ -473,7 +473,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <li><Link to="/legal/cookies" className="hover:text-white transition-colors">Cookie Policy</Link></li>
               <li><Link to="/legal/terms" className="hover:text-white transition-colors">Terms of Use</Link></li>
               <li><Link to="/legal/corporate" className="hover:text-white transition-colors">Corporate Legal Information</Link></li>
-              <li><Link to="/admin" className="text-[#E5CFA3] hover:text-white transition-colors">Administration Console</Link></li>
             </ul>
           </div>
         </div>
@@ -484,7 +483,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <YmgLogoMark size="sm" variant="dark" />
               <p>© {new Date().getFullYear()} Topquest Limited (United Kingdom). Operating Your Market Gateway (yourmarketgateway.com).</p>
             </div>
-            <p>All commercial referral links disabled by default pending verified compliance approval.</p>
+            <p>Commercial partnerships do not influence our independent broker research or comparisons.</p>
           </div>
         </div>
       </footer>

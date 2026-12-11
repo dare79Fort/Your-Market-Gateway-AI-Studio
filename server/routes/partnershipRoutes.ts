@@ -12,7 +12,11 @@ import {
   LIFECYCLE_STATES,
   PRIORITY_TIERS,
   PROGRAMME_AVAILABILITY_STATUSES,
+  SIMPLE_PARTNERSHIP_STATUSES,
+  SIMPLE_STATUS_LABELS,
+  SIMPLE_TO_CANONICAL_LIFECYCLE,
   VERIFICATION_STATUSES,
+  mapLifecycleToSimpleStatus,
   type AffiliateNetworkRecord,
   type BrokerAffiliateIntelligenceRecord,
   type BrokerPartnershipRecord,
@@ -106,9 +110,11 @@ export function createPartnershipRouter(db: Database.Database): Router {
   const router = Router();
   const { requireAuth, requireRole } = createAuthMiddleware(db);
 
-  // Enforce authentication + private no-store headers on every partnership endpoint
+  // Enforce authentication + private no-store/noindex headers on every partnership endpoint
   router.use('/api/admin/partnerships', requireAuth, (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store, private');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     next();
   });
 
@@ -145,11 +151,16 @@ export function createPartnershipRouter(db: Database.Database): Router {
          ORDER BY bai.priority_score DESC, b.name ASC`
       )
       .all()
-      .map((row: any) => ({
-        ...row,
-        preserved_existing_link: isPreservedTrackingUrl(row.broker_official_website),
-        primary_referral_url: canViewPrivateLinkUrls ? row.primary_referral_url || '' : '',
-      })) as Array<
+      .map((row: any) => {
+        const preserved = isPreservedTrackingUrl(row.broker_official_website);
+        const hasLivePublicLink = Number(row.active_referral_link_count || 0) > 0 || preserved;
+        return {
+          ...row,
+          preserved_existing_link: preserved,
+          simple_status: mapLifecycleToSimpleStatus(row.lifecycle_state, hasLivePublicLink),
+          primary_referral_url: canViewPrivateLinkUrls ? row.primary_referral_url || '' : '',
+        };
+      }) as Array<
       BrokerAffiliateIntelligenceRecord & {
         network_type?: string | null;
         total_relationship_count?: number;
@@ -264,6 +275,7 @@ export function createPartnershipRouter(db: Database.Database): Router {
     const corporateEligibility = String(req.query.corporateEligibility || '');
     const individualEligibility = String(req.query.individualEligibility || '');
     const lifecycleState = String(req.query.lifecycleState || '');
+    const simpleStatus = String(req.query.simpleStatus || '');
     const priorityTier = String(req.query.priorityTier || '');
     const networkId = String(req.query.networkId || '');
     const existingOnly = req.query.existingOnly === 'true';
@@ -280,6 +292,7 @@ export function createPartnershipRouter(db: Database.Database): Router {
       if (corporateEligibility && row.corporate_eligibility_status !== corporateEligibility) return false;
       if (individualEligibility && row.individual_eligibility_status !== individualEligibility) return false;
       if (lifecycleState && row.lifecycle_state !== lifecycleState) return false;
+      if (simpleStatus && row.simple_status !== simpleStatus) return false;
       if (priorityTier && (row.priority_override || row.priority_tier) !== priorityTier) return false;
       if (networkId === 'direct' && row.affiliate_network_id !== null) return false;
       if (networkId && networkId !== 'direct' && String(row.affiliate_network_id || '') !== networkId) return false;
@@ -297,7 +310,11 @@ export function createPartnershipRouter(db: Database.Database): Router {
       if (sortBy === 'name_asc') return (a.broker_name || '').localeCompare(b.broker_name || '');
       if (sortBy === 'name_desc') return (b.broker_name || '').localeCompare(a.broker_name || '');
       if (sortBy === 'priority_asc') return a.priority_score - b.priority_score;
-      if (sortBy === 'state_asc') return a.lifecycle_state.localeCompare(b.lifecycle_state);
+      if (sortBy === 'state_asc') {
+        const idxA = SIMPLE_PARTNERSHIP_STATUSES.indexOf(a.simple_status || 'not_applied');
+        const idxB = SIMPLE_PARTNERSHIP_STATUSES.indexOf(b.simple_status || 'not_applied');
+        return idxA - idxB || (a.broker_name || '').localeCompare(b.broker_name || '');
+      }
       if (sortBy === 'followup_asc') return (a.follow_up_date || '9999-12-31').localeCompare(b.follow_up_date || '9999-12-31');
       return b.priority_score - a.priority_score || (a.broker_name || '').localeCompare(b.broker_name || '');
     });
@@ -463,10 +480,22 @@ export function createPartnershipRouter(db: Database.Database): Router {
       };
     }
 
+    const activeManagedLinkCount = (
+      db.prepare('SELECT COUNT(*) as c FROM referral_links WHERE broker_id = ? AND link_enabled = 1').get(brokerId) as { c: number }
+    ).c;
+    const hasPreservedWebsiteLink = /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(
+      broker.official_website || ''
+    );
+    const hasLivePublicLink = activeManagedLinkCount > 0 || hasPreservedWebsiteLink;
+    const simpleStatus = mapLifecycleToSimpleStatus(intel.lifecycle_state, hasLivePublicLink);
+
     res.json({
       globalCommercialActive: isGlobalCommercialActive(db),
       broker,
-      intelligence: intel,
+      intelligence: { ...intel, simple_status: simpleStatus },
+      simpleStatus,
+      simpleStatusLabel: SIMPLE_STATUS_LABELS[simpleStatus],
+      hasLivePublicLink,
       allowedNextStates: getAllowedNextStates(intel.lifecycle_state),
       entities,
       relationships: visibleRelationships,
@@ -1005,20 +1034,42 @@ export function createPartnershipRouter(db: Database.Database): Router {
     res.json({ ok: true, priority: prio });
   });
 
-  // 4. AUDITABLE 27-STATE LIFECYCLE TRANSITION
-  const transitionSchema = z.object({
-    toState: z.enum(LIFECYCLE_STATES),
-    partnershipId: z.number().int().positive().nullable().optional(),
-    ownerConfirmed: z.boolean().optional().default(false),
-    evidenceReference: z.string().trim().max(500).optional().default(''),
-    notes: z.string().trim().max(1500).optional().default(''),
-  });
+  // 4. SIMPLIFIED DIRECT PARTNERSHIP STATUS UPDATE (Phase 4A.1)
+  const transitionSchema = z
+    .object({
+      simpleStatus: z.enum(SIMPLE_PARTNERSHIP_STATUSES).optional(),
+      toState: z.enum(LIFECYCLE_STATES).optional(),
+      partnershipId: z.number().int().positive().nullable().optional(),
+      ownerConfirmed: z.boolean().optional().default(true),
+      applicationDate: z.string().trim().max(30).optional().default(''),
+      expectedResponseDate: z.string().trim().max(30).optional().default(''),
+      confirmationReference: z.string().trim().max(200).optional().default(''),
+      evidenceReference: z.string().trim().max(500).optional().default(''),
+      nextAction: z.string().trim().max(600).optional().default(''),
+      notes: z.string().trim().max(1500).optional().default(''),
+    })
+    .refine((d) => Boolean(d.simpleStatus || d.toState), {
+      message: 'Either simpleStatus or toState is required.',
+    });
 
   router.post('/api/admin/partnerships/brokers/:brokerId/transition', requireRole('commercial', 'compliance'), (req, res) => {
     const brokerId = Number(req.params.brokerId);
     const parsed = transitionSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid lifecycle transition payload.', details: parsed.error.flatten() });
+      res.status(400).json({ error: 'Invalid partnership status update payload.', details: parsed.error.flatten() });
+      return;
+    }
+
+    const d = parsed.data;
+    const targetState: PartnershipLifecycleState = d.simpleStatus
+      ? SIMPLE_TO_CANONICAL_LIFECYCLE[d.simpleStatus]
+      : d.toState!;
+
+    const broker = db.prepare('SELECT id, slug, name, official_website FROM brokers WHERE id = ?').get(brokerId) as
+      | { id: number; slug: string; name: string; official_website: string }
+      | undefined;
+    if (!broker) {
+      res.status(404).json({ error: 'Broker not found.' });
       return;
     }
 
@@ -1030,10 +1081,10 @@ export function createPartnershipRouter(db: Database.Database): Router {
       return;
     }
 
-    const partnership = parsed.data.partnershipId
-      ? (db.prepare('SELECT * FROM broker_partnerships WHERE id = ? AND broker_id = ?').get(parsed.data.partnershipId, brokerId) as BrokerPartnershipRecord | undefined)
+    const partnership = d.partnershipId
+      ? (db.prepare('SELECT * FROM broker_partnerships WHERE id = ? AND broker_id = ?').get(d.partnershipId, brokerId) as BrokerPartnershipRecord | undefined)
       : undefined;
-    if (parsed.data.partnershipId && !partnership) {
+    if (d.partnershipId && !partnership) {
       res.status(404).json({ error: 'Referenced partnership record not found for this broker.' });
       return;
     }
@@ -1041,22 +1092,28 @@ export function createPartnershipRouter(db: Database.Database): Router {
     const fromState = (partnership ? partnership.lifecycle_state : intel.lifecycle_state) as PartnershipLifecycleState;
     const globalActive = isGlobalCommercialActive(db);
 
-    // Super admin required for commercial activation authorisation
     if (
-      (parsed.data.toState === 'commercial_activation_authorised' || parsed.data.toState === 'partnership_active') &&
-      req.admin!.role !== 'super_admin'
+      (targetState === 'commercial_activation_authorised' || targetState === 'partnership_active') &&
+      !['super_admin', 'commercial'].includes(req.admin!.role)
     ) {
-      res.status(403).json({ error: 'Only Super Admin may authorise commercial activation.' });
+      res.status(403).json({ error: 'Only Super Admin or Commercial role may set Active publication status.' });
       return;
     }
 
+    const activeManagedCount = (
+      db.prepare('SELECT COUNT(*) as c FROM referral_links WHERE broker_id = ? AND link_enabled = 1').get(brokerId) as { c: number }
+    ).c;
+    const hasPreservedLink = /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(
+      broker.official_website || ''
+    );
+    const hasLivePublicLink = activeManagedCount > 0 || hasPreservedLink;
+
     const check = validateLifecycleTransition({
       fromState,
-      toState: parsed.data.toState,
-      ownerConfirmed: parsed.data.ownerConfirmed,
+      toState: targetState,
+      ownerConfirmed: d.ownerConfirmed,
       globalCommercialActive: globalActive,
-      complianceApproved: partnership ? partnership.compliance_review_status === 'approved' : false,
-      referralLinkVerified: partnership ? partnership.referral_link_verified === 1 : false,
+      hasLivePublicLink,
     });
 
     if (!check.allowed) {
@@ -1064,49 +1121,94 @@ export function createPartnershipRouter(db: Database.Database): Router {
       return;
     }
 
+    const referenceText = d.confirmationReference || d.evidenceReference || '';
+    const noteParts: string[] = [];
+    if (d.applicationDate) noteParts.push(`Application date: ${d.applicationDate}`);
+    if (d.expectedResponseDate) noteParts.push(`Expected response: ${d.expectedResponseDate}`);
+    if (d.nextAction) noteParts.push(`Next action: ${d.nextAction}`);
+    if (d.notes) noteParts.push(d.notes);
+    const combinedNotes = noteParts.join(' · ');
+
+    const isPausingOrEnding = targetState === 'partnership_suspended' || targetState === 'partnership_terminated';
+
     const tx = db.transaction(() => {
       if (partnership) {
-        db.prepare("UPDATE broker_partnerships SET lifecycle_state = ?, updated_at = datetime('now') WHERE id = ?").run(
-          parsed.data.toState,
-          partnership.id
-        );
+        db.prepare(
+          `UPDATE broker_partnerships
+           SET lifecycle_state = ?,
+               follow_up_date = CASE WHEN ? != '' THEN ? ELSE follow_up_date END,
+               updated_at = datetime('now')
+           WHERE id = ?`
+        ).run(targetState, d.expectedResponseDate, d.expectedResponseDate, partnership.id);
       }
-      db.prepare("UPDATE broker_affiliate_intelligence SET lifecycle_state = ?, updated_at = datetime('now') WHERE broker_id = ?").run(
-        parsed.data.toState,
+
+      db.prepare(
+        `UPDATE broker_affiliate_intelligence
+         SET lifecycle_state = ?,
+             follow_up_date = CASE WHEN ? != '' THEN ? ELSE follow_up_date END,
+             recommended_next_action = CASE WHEN ? != '' THEN ? ELSE recommended_next_action END,
+             updated_at = datetime('now')
+         WHERE broker_id = ?`
+      ).run(
+        targetState,
+        d.expectedResponseDate,
+        d.expectedResponseDate,
+        d.nextAction,
+        d.nextAction,
         brokerId
       );
+
+      // Keep Active publication truthful: suspending or terminating disables managed links
+      // (without touching preserved brokers.official_website). Non-active statuses NEVER auto-enable links.
+      if (isPausingOrEnding) {
+        db.prepare("UPDATE referral_links SET link_enabled = 0, updated_at = datetime('now') WHERE broker_id = ?").run(brokerId);
+        db.prepare(
+          "UPDATE affiliate_programmes SET campaign_enabled = 0, agreement_status = ?, updated_at = datetime('now') WHERE broker_id = ?"
+        ).run(targetState === 'partnership_terminated' ? 'expired' : 'suspended', brokerId);
+      }
+
       db.prepare(
         `INSERT INTO partnership_lifecycle_events (
           broker_id, intelligence_id, partnership_id, from_state, to_state,
           action_type, actor_email, actor_role, owner_confirmed, evidence_reference, notes
-        ) VALUES (?, ?, ?, ?, ?, 'state_transition', ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, 'status_update', ?, ?, ?, ?, ?)`
       ).run(
         brokerId,
         intel.id,
         partnership?.id ?? null,
         fromState,
-        parsed.data.toState,
+        targetState,
         req.admin!.email,
         req.admin!.role,
-        parsed.data.ownerConfirmed ? 1 : 0,
-        parsed.data.evidenceReference,
-        parsed.data.notes
+        d.ownerConfirmed ? 1 : 0,
+        referenceText,
+        combinedNotes
       );
     });
     tx();
 
+    const effectiveLiveLink = isPausingOrEnding ? hasPreservedLink : hasLivePublicLink;
+    const resolvedSimpleStatus = mapLifecycleToSimpleStatus(targetState, effectiveLiveLink);
+
     recordAuditLog(db, req.admin!, 'PARTNERSHIP_LIFECYCLE_TRANSITION', 'broker_affiliate_intelligence', brokerId, {
       fromState,
-      toState: parsed.data.toState,
+      toState: targetState,
+      simpleStatus: resolvedSimpleStatus,
       partnershipId: partnership?.id ?? null,
-      ownerConfirmed: parsed.data.ownerConfirmed,
+      applicationDate: d.applicationDate || null,
+      expectedResponseDate: d.expectedResponseDate || null,
+      confirmationReference: referenceText || null,
+      nextAction: d.nextAction || null,
     });
 
     res.json({
       ok: true,
       fromState,
-      toState: parsed.data.toState,
-      allowedNextStates: getAllowedNextStates(parsed.data.toState),
+      toState: targetState,
+      simpleStatus: resolvedSimpleStatus,
+      simpleStatusLabel: SIMPLE_STATUS_LABELS[resolvedSimpleStatus],
+      hasLivePublicLink: effectiveLiveLink,
+      allowedNextStates: getAllowedNextStates(targetState),
     });
   });
 

@@ -64,6 +64,109 @@ export const LIFECYCLE_LABELS: Record<PartnershipLifecycleState, string> = {
   not_currently_pursuing: '27. Not currently pursuing',
 };
 
+// Phase 4A.1 — Simplified 10-Status Owner-Facing Partnership Lifecycle
+// Preserves full backward compatibility with legacy 27-state database records and audit history.
+export const SIMPLE_PARTNERSHIP_STATUSES = [
+  'not_applied',
+  'application_in_progress',
+  'submitted',
+  'under_review',
+  'approved',
+  'active',
+  'rejected',
+  'suspended',
+  'terminated',
+  'not_pursuing',
+] as const;
+
+export type SimplePartnershipStatus = (typeof SIMPLE_PARTNERSHIP_STATUSES)[number];
+
+export const SIMPLE_STATUS_LABELS: Record<SimplePartnershipStatus, string> = {
+  not_applied: 'Not Applied',
+  application_in_progress: 'Application in Progress',
+  submitted: 'Submitted',
+  under_review: 'Under Review',
+  approved: 'Approved',
+  active: 'Active',
+  rejected: 'Rejected',
+  suspended: 'Suspended',
+  terminated: 'Terminated',
+  not_pursuing: 'Not Pursuing',
+};
+
+export const SIMPLE_TO_CANONICAL_LIFECYCLE: Record<SimplePartnershipStatus, PartnershipLifecycleState> = {
+  not_applied: 'application_eligibility_established',
+  application_in_progress: 'application_preparation_pending',
+  submitted: 'application_submitted',
+  under_review: 'awaiting_broker_approval',
+  approved: 'partnership_approved',
+  active: 'partnership_active',
+  rejected: 'application_rejected',
+  suspended: 'partnership_suspended',
+  terminated: 'partnership_terminated',
+  not_pursuing: 'not_currently_pursuing',
+};
+
+export function mapLifecycleToSimpleStatus(
+  state: string | null | undefined,
+  hasLivePublicLink?: boolean
+): SimplePartnershipStatus {
+  switch (state) {
+    case 'partnership_active':
+      return hasLivePublicLink === false ? 'approved' : 'active';
+    case 'existing_partnership_identified':
+      return hasLivePublicLink === true ? 'active' : 'not_applied';
+    case 'partnership_suspended':
+      return 'suspended';
+    case 'partnership_terminated':
+      return 'terminated';
+    case 'application_rejected':
+      return 'rejected';
+    case 'not_currently_pursuing':
+    case 'programme_unavailable':
+      return 'not_pursuing';
+    case 'partnership_approved':
+    case 'referral_links_received':
+    case 'referral_links_verified':
+    case 'commercial_activation_eligible':
+    case 'commercial_activation_authorised':
+      return 'approved';
+    case 'email_verification_required':
+    case 'identity_verification_required':
+    case 'corporate_verification_required':
+    case 'awaiting_broker_approval':
+    case 'commercial_terms_under_review':
+    case 'compliance_review_required':
+      return 'under_review';
+    case 'application_submitted':
+      return 'submitted';
+    case 'application_preparation_pending':
+    case 'application_prepared':
+    case 'owner_review_required':
+      return 'application_in_progress';
+    case 'not_applied':
+    case 'application_in_progress':
+    case 'submitted':
+    case 'under_review':
+    case 'approved':
+    case 'active':
+    case 'rejected':
+    case 'suspended':
+    case 'terminated':
+    case 'not_pursuing':
+      return state;
+    default:
+      return 'not_applied';
+  }
+}
+
+export function formatSimpleStatusLabel(
+  state: string | null | undefined,
+  hasLivePublicLink?: boolean
+): string {
+  return SIMPLE_STATUS_LABELS[mapLifecycleToSimpleStatus(state, hasLivePublicLink)];
+}
+
 export const ELIGIBILITY_STATUSES = [
   'confirmed_accepted',
   'accepted_with_conditions',
@@ -313,6 +416,7 @@ export interface BrokerAffiliateIntelligenceRecord {
   preferred_applicant_type: 'corporate' | 'individual' | 'review_existing' | 'undecided' | 'not_applicable';
   preferred_applicant_reasoning: string;
   lifecycle_state: PartnershipLifecycleState;
+  simple_status?: SimplePartnershipStatus;
   priority_score: number;
   priority_tier: PriorityTier;
   priority_override: PriorityTier | null;

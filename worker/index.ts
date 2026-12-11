@@ -54,7 +54,17 @@ export default {
       try {
         if (pathname.startsWith('/api/admin')) {
           const adminRes = await handleAdminRequest(request, url, db, env);
-          if (adminRes) return adminRes;
+          if (adminRes) {
+            const headers = new Headers(adminRes.headers);
+            headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+            headers.set('Pragma', 'no-cache');
+            headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+            return new Response(adminRes.body, {
+              status: adminRes.status,
+              statusText: adminRes.statusText,
+              headers,
+            });
+          }
         } else {
           const pubRes = await handlePublicRequest(request, url, db, env);
           if (pubRes) return pubRes;
@@ -74,6 +84,11 @@ export default {
     if (env.ASSETS) {
       const assetRes = await env.ASSETS.fetch(request);
       const headers = withSecurityHeaders(assetRes.headers);
+      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+        headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+        headers.set('Pragma', 'no-cache');
+        headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+      }
       return new Response(assetRes.body, {
         status: assetRes.status,
         statusText: assetRes.statusText,

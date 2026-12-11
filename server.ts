@@ -17,9 +17,22 @@ export function createApp(customDbPath?: string): { app: express.Express; db: Da
   app.use(express.json({ limit: '2mb' }));
 
   // Baseline security headers compatible with AI Studio iframe preview
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.path === '/admin' || req.path.startsWith('/admin/') || req.path.startsWith('/api/admin')) {
+      const applyAdminHeaders = () => {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+      };
+      applyAdminHeaders();
+      const origWriteHead = res.writeHead.bind(res);
+      res.writeHead = ((...args: any[]) => {
+        applyAdminHeaders();
+        return (origWriteHead as any)(...args);
+      }) as typeof res.writeHead;
+    }
     next();
   });
 

@@ -3,8 +3,8 @@
 // intelligent application preparation packages, and broker-specific enquiry emails.
 
 import {
-  LIFECYCLE_LABELS,
   LIFECYCLE_STATES,
+  SIMPLE_TO_CANONICAL_LIFECYCLE,
   type AffiliateNetworkRecord,
   type ApplicationPreparationPackage,
   type AutomationReadiness,
@@ -66,203 +66,11 @@ export function detectForbiddenSensitiveData(payload: Record<string, unknown>): 
   return findings;
 }
 
-// --- 27-STATE AUDITABLE LIFECYCLE STATE MACHINE ---
+// --- SIMPLIFIED DIRECT PARTNERSHIP STATUS VALIDATION (Phase 4A.1) ---
+// Authorised administrators can select any valid partnership status directly without
+// sequential intermediate steps, while Active accurately reflects actual live public publication.
 
-const TERMINAL_OR_PAUSE_STATES: PartnershipLifecycleState[] = [
-  'not_currently_pursuing',
-  'programme_unavailable',
-  'partnership_suspended',
-  'partnership_terminated',
-  'application_rejected',
-];
-
-const OWNER_CONFIRMATION_REQUIRED_STATES = new Set<PartnershipLifecycleState>([
-  'application_submitted',
-  'partnership_approved',
-  'commercial_activation_authorised',
-  'partnership_active',
-  'partnership_terminated',
-]);
-
-const ALLOWED_TRANSITIONS: Record<PartnershipLifecycleState, PartnershipLifecycleState[]> = {
-  programme_research_pending: [
-    'programme_discovered',
-    'eligibility_research_in_progress',
-    'existing_partnership_identified',
-    'direct_confirmation_required',
-    'programme_unavailable',
-    'not_currently_pursuing',
-  ],
-  programme_discovered: [
-    'eligibility_research_in_progress',
-    'direct_confirmation_required',
-    'existing_partnership_identified',
-    'application_eligibility_established',
-    'programme_unavailable',
-    'not_currently_pursuing',
-  ],
-  eligibility_research_in_progress: [
-    'direct_confirmation_required',
-    'existing_partnership_identified',
-    'application_eligibility_established',
-    'programme_unavailable',
-    'not_currently_pursuing',
-  ],
-  direct_confirmation_required: [
-    'eligibility_research_in_progress',
-    'existing_partnership_identified',
-    'application_eligibility_established',
-    'application_preparation_pending',
-    'programme_unavailable',
-    'not_currently_pursuing',
-  ],
-  existing_partnership_identified: [
-    'direct_confirmation_required',
-    'application_eligibility_established',
-    'application_preparation_pending',
-    'owner_review_required',
-    'commercial_terms_under_review',
-    'partnership_approved',
-    'referral_links_received',
-    'compliance_review_required',
-    'partnership_suspended',
-    'partnership_terminated',
-    'not_currently_pursuing',
-  ],
-  application_eligibility_established: [
-    'application_preparation_pending',
-    'application_prepared',
-    'direct_confirmation_required',
-    'not_currently_pursuing',
-  ],
-  application_preparation_pending: [
-    'application_prepared',
-    'direct_confirmation_required',
-    'owner_review_required',
-    'not_currently_pursuing',
-  ],
-  application_prepared: [
-    'owner_review_required',
-    'application_preparation_pending',
-    'direct_confirmation_required',
-    'not_currently_pursuing',
-  ],
-  owner_review_required: [
-    'application_prepared',
-    'application_submitted',
-    'direct_confirmation_required',
-    'commercial_terms_under_review',
-    'not_currently_pursuing',
-  ],
-  application_submitted: [
-    'email_verification_required',
-    'identity_verification_required',
-    'corporate_verification_required',
-    'awaiting_broker_approval',
-    'commercial_terms_under_review',
-    'partnership_approved',
-    'application_rejected',
-  ],
-  email_verification_required: [
-    'identity_verification_required',
-    'corporate_verification_required',
-    'awaiting_broker_approval',
-    'application_rejected',
-  ],
-  identity_verification_required: [
-    'corporate_verification_required',
-    'awaiting_broker_approval',
-    'commercial_terms_under_review',
-    'partnership_approved',
-    'application_rejected',
-  ],
-  corporate_verification_required: [
-    'identity_verification_required',
-    'awaiting_broker_approval',
-    'commercial_terms_under_review',
-    'partnership_approved',
-    'application_rejected',
-  ],
-  awaiting_broker_approval: [
-    'identity_verification_required',
-    'corporate_verification_required',
-    'commercial_terms_under_review',
-    'partnership_approved',
-    'application_rejected',
-  ],
-  commercial_terms_under_review: [
-    'owner_review_required',
-    'partnership_approved',
-    'application_rejected',
-    'not_currently_pursuing',
-  ],
-  partnership_approved: [
-    'referral_links_received',
-    'referral_links_verified',
-    'commercial_activation_authorised',
-    'partnership_active',
-    'compliance_review_required',
-    'partnership_suspended',
-    'partnership_terminated',
-  ],
-  referral_links_received: [
-    'referral_links_verified',
-    'partnership_active',
-    'compliance_review_required',
-    'partnership_suspended',
-    'partnership_terminated',
-  ],
-  referral_links_verified: [
-    'partnership_active',
-    'commercial_activation_authorised',
-    'compliance_review_required',
-    'commercial_activation_eligible',
-    'partnership_suspended',
-    'partnership_terminated',
-  ],
-  compliance_review_required: [
-    'commercial_activation_eligible',
-    'partnership_active',
-    'referral_links_verified',
-    'partnership_suspended',
-    'partnership_terminated',
-    'not_currently_pursuing',
-  ],
-  commercial_activation_eligible: [
-    'commercial_activation_authorised',
-    'partnership_active',
-    'compliance_review_required',
-    'partnership_suspended',
-    'partnership_terminated',
-  ],
-  commercial_activation_authorised: [
-    'partnership_active',
-    'partnership_suspended',
-    'partnership_terminated',
-  ],
-  partnership_active: ['partnership_suspended', 'partnership_terminated'],
-  partnership_suspended: [
-    'compliance_review_required',
-    'partnership_approved',
-    'partnership_active',
-    'partnership_terminated',
-    'not_currently_pursuing',
-  ],
-  application_rejected: [
-    'direct_confirmation_required',
-    'application_preparation_pending',
-    'not_currently_pursuing',
-  ],
-  partnership_terminated: ['programme_research_pending', 'not_currently_pursuing'],
-  programme_unavailable: ['programme_research_pending', 'direct_confirmation_required', 'not_currently_pursuing'],
-  not_currently_pursuing: [
-    'programme_research_pending',
-    'programme_discovered',
-    'eligibility_research_in_progress',
-    'application_eligibility_established',
-    'application_preparation_pending',
-  ],
-};
+const CANONICAL_SIMPLIFIED_STATES: PartnershipLifecycleState[] = Object.values(SIMPLE_TO_CANONICAL_LIFECYCLE);
 
 export interface LifecycleTransitionCheck {
   allowed: boolean;
@@ -273,43 +81,32 @@ export interface LifecycleTransitionCheck {
 export function validateLifecycleTransition(params: {
   fromState: PartnershipLifecycleState;
   toState: PartnershipLifecycleState;
-  ownerConfirmed: boolean;
-  globalCommercialActive: boolean;
+  ownerConfirmed?: boolean;
+  globalCommercialActive?: boolean;
   complianceApproved?: boolean;
   referralLinkVerified?: boolean;
+  hasLivePublicLink?: boolean;
 }): LifecycleTransitionCheck {
-  const { fromState, toState, ownerConfirmed } = params;
+  const { toState, hasLivePublicLink } = params;
 
   if (!LIFECYCLE_STATES.includes(toState)) {
-    return { allowed: false, reason: `Unknown lifecycle state '${toState}'.`, requiresOwnerConfirmation: false };
-  }
-  if (fromState === toState) {
-    return { allowed: true, requiresOwnerConfirmation: false };
+    return { allowed: false, reason: `Unknown partnership status '${toState}'.`, requiresOwnerConfirmation: false };
   }
 
-  const allowedTargets = ALLOWED_TRANSITIONS[fromState] || [];
-  if (!allowedTargets.includes(toState)) {
+  if (toState === 'partnership_active' && hasLivePublicLink === false) {
     return {
       allowed: false,
-      reason: `Invalid transition from '${LIFECYCLE_LABELS[fromState]}' to '${LIFECYCLE_LABELS[toState]}'. Follow the structured lifecycle sequence.`,
-      requiresOwnerConfirmation: OWNER_CONFIRMATION_REQUIRED_STATES.has(toState),
+      reason:
+        'Active status reflects live public affiliate link publication. Save and enable an approved affiliate link in Affiliate Link & Publication Control first.',
+      requiresOwnerConfirmation: false,
     };
   }
 
-  const needsOwner = OWNER_CONFIRMATION_REQUIRED_STATES.has(toState);
-  if (needsOwner && !ownerConfirmed) {
-    return {
-      allowed: false,
-      reason: `Transition to '${LIFECYCLE_LABELS[toState]}' requires explicit owner confirmation.`,
-      requiresOwnerConfirmation: true,
-    };
-  }
-
-  return { allowed: true, requiresOwnerConfirmation: needsOwner };
+  return { allowed: true, requiresOwnerConfirmation: false };
 }
 
-export function getAllowedNextStates(fromState: PartnershipLifecycleState): PartnershipLifecycleState[] {
-  return ALLOWED_TRANSITIONS[fromState] || TERMINAL_OR_PAUSE_STATES;
+export function getAllowedNextStates(_fromState?: PartnershipLifecycleState): PartnershipLifecycleState[] {
+  return [...CANONICAL_SIMPLIFIED_STATES];
 }
 
 // --- TRANSPARENT PARTNERSHIP PRIORITISATION ENGINE (Section 15) ---

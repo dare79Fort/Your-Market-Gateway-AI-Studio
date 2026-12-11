@@ -20,15 +20,17 @@ import {
   COMMERCIAL_MODELS,
   ELIGIBILITY_LABELS,
   ELIGIBILITY_STATUSES,
-  LIFECYCLE_LABELS,
-  LIFECYCLE_STATES,
   PRIORITY_TIERS,
   PROGRAMME_AVAILABILITY_STATUSES,
+  SIMPLE_PARTNERSHIP_STATUSES,
+  SIMPLE_STATUS_LABELS,
+  mapLifecycleToSimpleStatus,
   type AffiliateNetworkRecord,
   type ApplicationPreparationPackage,
   type BrokerAffiliateIntelligenceRecord,
   type MarketingChannelRecord,
   type PartnerProfileRecord,
+  type SimplePartnershipStatus,
 } from '../../../shared/partnerships/types';
 import { PartnershipBrokerDetail } from './PartnershipBrokerDetail';
 
@@ -94,6 +96,25 @@ function tierBadgeClass(tier: string): string {
   }
 }
 
+function simpleStatusBadgeClass(status: SimplePartnershipStatus): string {
+  switch (status) {
+    case 'active':
+      return 'bg-[#F0FDF4] text-[#146C43] border-[#BBF7D0]';
+    case 'approved':
+      return 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]';
+    case 'submitted':
+    case 'under_review':
+    case 'application_in_progress':
+      return 'bg-[#FFFBEB] text-[#9A5B13] border-[#FDE68A]';
+    case 'rejected':
+    case 'suspended':
+    case 'terminated':
+      return 'bg-[#FEF2F2] text-[#B42318] border-[#FECACA]';
+    default:
+      return 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]';
+  }
+}
+
 export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: Props) {
   const [subTab, setSubTab] = useState<SubTab>('directory');
   const [selectedBrokerId, setSelectedBrokerId] = useState<number | null>(null);
@@ -110,7 +131,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
   const [availability, setAvailability] = useState('');
   const [corporateEligibility, setCorporateEligibility] = useState('');
   const [individualEligibility, setIndividualEligibility] = useState('');
-  const [lifecycleState, setLifecycleState] = useState('');
+  const [simpleStatus, setSimpleStatus] = useState('');
   const [priorityTier, setPriorityTier] = useState('');
   const [networkId, setNetworkId] = useState('');
   const [commercialModel, setCommercialModel] = useState('');
@@ -151,7 +172,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
       if (availability) params.set('availability', availability);
       if (corporateEligibility) params.set('corporateEligibility', corporateEligibility);
       if (individualEligibility) params.set('individualEligibility', individualEligibility);
-      if (lifecycleState) params.set('lifecycleState', lifecycleState);
+      if (simpleStatus) params.set('simpleStatus', simpleStatus);
       if (priorityTier) params.set('priorityTier', priorityTier);
       if (networkId) params.set('networkId', networkId);
       if (commercialModel) params.set('commercialModel', commercialModel);
@@ -182,7 +203,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
     availability,
     corporateEligibility,
     individualEligibility,
-    lifecycleState,
+    simpleStatus,
     priorityTier,
     networkId,
     commercialModel,
@@ -584,10 +605,10 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                 ))}
               </select>
 
-              <select value={lifecycleState} onChange={(e) => setLifecycleState(e.target.value)} className="border border-[#D7D2C8] bg-white px-2.5 py-2">
-                <option value="">All 27 Lifecycle States</option>
-                {LIFECYCLE_STATES.map((s) => (
-                  <option key={s} value={s}>{LIFECYCLE_LABELS[s]}</option>
+              <select value={simpleStatus} onChange={(e) => setSimpleStatus(e.target.value)} className="border border-[#D7D2C8] bg-white px-2.5 py-2">
+                <option value="">All Partnership Statuses</option>
+                {SIMPLE_PARTNERSHIP_STATUSES.map((s) => (
+                  <option key={s} value={s}>{SIMPLE_STATUS_LABELS[s]}</option>
                 ))}
               </select>
 
@@ -611,7 +632,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                 <option value="priority_asc">Sort: Priority Low to High</option>
                 <option value="name_asc">Sort: Broker A to Z</option>
                 <option value="name_desc">Sort: Broker Z to A</option>
-                <option value="state_asc">Sort: Lifecycle State</option>
+                <option value="state_asc">Sort: Partnership Status</option>
                 <option value="followup_asc">Sort: Follow-Up Date</option>
               </select>
             </div>
@@ -764,7 +785,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                       <th className="py-2.5 px-3">Individual</th>
                       <th className="py-2.5 px-3">Network / Route</th>
                       <th className="py-2.5 px-3">Affiliate Link</th>
-                      <th className="py-2.5 px-3">Lifecycle State</th>
+                      <th className="py-2.5 px-3">Partnership Status</th>
                       <th className="py-2.5 pr-4 pl-3 text-right">Action</th>
                     </tr>
                   </thead>
@@ -832,8 +853,20 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                               <span className="text-[11px] font-mono text-[#94A3B8]">—</span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-[11px] font-mono text-[#0F1B2D]">
-                            {LIFECYCLE_LABELS[r.lifecycle_state]}
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {(() => {
+                              const st =
+                                r.simple_status ||
+                                mapLifecycleToSimpleStatus(
+                                  r.lifecycle_state,
+                                  (r.active_referral_link_count || 0) > 0 || Boolean(r.preserved_existing_link)
+                                );
+                              return (
+                                <span className={`inline-block font-mono text-[10px] px-2 py-0.5 border ${simpleStatusBadgeClass(st)}`}>
+                                  {SIMPLE_STATUS_LABELS[st]}
+                                </span>
+                              );
+                            })()}
                           </td>
                           <td className="py-2.5 pr-4 pl-3 text-right whitespace-nowrap">
                             <button

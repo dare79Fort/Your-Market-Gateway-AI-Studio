@@ -20,10 +20,45 @@ import {
   handlePartnershipAdminRequest,
 } from './partnershipApi.ts';
 
-const NO_STORE = { 'Cache-Control': 'no-store, private' };
+const NO_STORE = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+  Pragma: 'no-cache',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+};
 
-function adminJson(body: unknown, status = 200): Response {
-  return jsonResponse(body, status, NO_STORE);
+function adminJson(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return jsonResponse(body, status, extraHeaders ? { ...NO_STORE, ...extraHeaders } : NO_STORE);
+}
+
+const WORKER_AUTH_MAX_FAILURES = 8;
+
+function getWorkerClientIp(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+  const fwd = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return fwd || 'unknown';
+}
+
+async function isWorkerAuthRateLimited(db: YmgAsyncDb, ip: string, email?: string): Promise<boolean> {
+  const ipKey = `ip:${ip}`;
+  const normEmail = (email || '').trim().toLowerCase();
+  const row = normEmail
+    ? await db.get<{ c: number }>(
+        `SELECT COUNT(*) as c FROM audit_logs
+         WHERE action IN ('ADMIN_LOGIN_FAILED', 'ADMIN_BOOTSTRAP_REJECTED')
+           AND created_at >= datetime('now', '-15 minutes')
+           AND (target_id = ? OR LOWER(actor_email) = ?)`,
+        ipKey,
+        normEmail
+      )
+    : await db.get<{ c: number }>(
+        `SELECT COUNT(*) as c FROM audit_logs
+         WHERE action IN ('ADMIN_LOGIN_FAILED', 'ADMIN_BOOTSTRAP_REJECTED')
+           AND created_at >= datetime('now', '-15 minutes')
+           AND target_id = ?`,
+        ipKey
+      );
+  return Number(row?.c ?? 0) >= WORKER_AUTH_MAX_FAILURES;
 }
 
 const bootstrapSchema = z.object({
@@ -238,13 +273,22 @@ export async function handleAdminRequest(
       );
     }
 
+    const bootIp = getWorkerClientIp(request);
+    if (await isWorkerAuthRateLimited(db, bootIp, parsed.data.email)) {
+      return adminJson(
+        { error: 'Too many failed authentication attempts. Please wait 15 minutes before trying again.' },
+        429,
+        { 'Retry-After': '900' }
+      );
+    }
+
     if (!(await verifyBootstrapSecret(parsed.data.bootstrapSecret, env))) {
       await recordAuditLog(
         db,
         { email: parsed.data.email.toLowerCase(), role: 'unauthenticated' },
         'ADMIN_BOOTSTRAP_REJECTED',
         'admin_users',
-        '',
+        `ip:${bootIp}`,
         { reason: 'invalid_bootstrap_secret' }
       );
       return adminJson(
@@ -322,6 +366,14 @@ export async function handleAdminRequest(
     }
 
     const { email, password } = parsed.data;
+    const clientIp = getWorkerClientIp(request);
+    if (await isWorkerAuthRateLimited(db, clientIp, email)) {
+      return adminJson(
+        { error: 'Too many failed login attempts. Please wait 15 minutes before trying again.' },
+        429,
+        { 'Retry-After': '900' }
+      );
+    }
 
     if (await verifyEnvPasscode(password, env)) {
       const { rawToken, tokenHash } = await generateSessionToken(env);
@@ -355,6 +407,7 @@ export async function handleAdminRequest(
     }
 
     if (!email) {
+      await recordAuditLog(db, { email: 'unknown', role: 'unauthenticated' }, 'ADMIN_LOGIN_FAILED', 'auth', `ip:${clientIp}`, { reason: 'missing_email' });
       return adminJson({ error: 'Invalid email or password.' }, 401);
     }
 
@@ -363,6 +416,7 @@ export async function handleAdminRequest(
       email
     );
     if (!user || !(await verifyPassword(password, user.password_hash, user.password_salt))) {
+      await recordAuditLog(db, { email: email.toLowerCase(), role: 'unauthenticated' }, 'ADMIN_LOGIN_FAILED', 'auth', `ip:${clientIp}`, { reason: 'invalid_credentials' });
       return adminJson({ error: 'Invalid email or password.' }, 401);
     }
 

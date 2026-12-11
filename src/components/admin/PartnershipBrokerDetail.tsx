@@ -20,9 +20,12 @@ import {
   COMMERCIAL_MODELS,
   ELIGIBILITY_LABELS,
   ELIGIBILITY_STATUSES,
-  LIFECYCLE_LABELS,
   PRIORITY_TIERS,
   PROGRAMME_AVAILABILITY_STATUSES,
+  SIMPLE_PARTNERSHIP_STATUSES,
+  SIMPLE_STATUS_LABELS,
+  formatSimpleStatusLabel,
+  mapLifecycleToSimpleStatus,
   type ApplicationPreparationPackage,
   type BrokerAffiliateIntelligenceRecord,
   type BrokerPartnershipRecord,
@@ -30,6 +33,7 @@ import {
   type PartnershipFlexibility,
   type PartnershipLifecycleState,
   type PriorityTier,
+  type SimplePartnershipStatus,
 } from '../../../shared/partnerships/types';
 
 interface Props {
@@ -53,6 +57,9 @@ interface DossierResponse {
     commercial_enabled: number;
   };
   intelligence: BrokerAffiliateIntelligenceRecord;
+  simpleStatus: SimplePartnershipStatus;
+  simpleStatusLabel: string;
+  hasLivePublicLink: boolean;
   allowedNextStates: PartnershipLifecycleState[];
   entities: Array<{
     id: number;
@@ -149,11 +156,13 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
   const [subView, setSubView] = useState<'overview' | 'application' | 'lifecycle' | 'edit'>('overview');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  // Lifecycle transition state
-  const [nextState, setNextState] = useState<string>('');
+  // Simplified direct partnership status state
+  const [targetSimpleStatus, setTargetSimpleStatus] = useState<SimplePartnershipStatus>('not_applied');
   const [transitionPartnershipId, setTransitionPartnershipId] = useState<string>('');
-  const [ownerConfirmed, setOwnerConfirmed] = useState(false);
-  const [evidenceRef, setEvidenceRef] = useState('');
+  const [applicationDate, setApplicationDate] = useState('');
+  const [expectedResponseDate, setExpectedResponseDate] = useState('');
+  const [confirmationReference, setConfirmationReference] = useState('');
+  const [nextAction, setNextAction] = useState('');
   const [transitionNotes, setTransitionNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -202,7 +211,11 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
     try {
       const data = await apiGet<DossierResponse>(`/api/admin/partnerships/brokers/${brokerId}`, adminToken);
       setDossier(data);
-      setNextState(data.allowedNextStates[0] || '');
+      setTargetSimpleStatus(
+        data.simpleStatus || mapLifecycleToSimpleStatus(data.intelligence.lifecycle_state, data.hasLivePublicLink)
+      );
+      setExpectedResponseDate(data.intelligence.follow_up_date || '');
+      setNextAction(data.intelligence.recommended_next_action || '');
       if (data.affiliateLink) {
         setAffForm({
           applicantType: data.affiliateLink.applicantType || 'corporate',
@@ -289,28 +302,30 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
 
   const handleTransition = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nextState) return;
+    if (!targetSimpleStatus) return;
     setSubmitting(true);
     try {
-      await apiSend(
+      const res = await apiSend<{ simpleStatusLabel?: string }>(
         `/api/admin/partnerships/brokers/${brokerId}/transition`,
         'POST',
         {
-          toState: nextState,
+          simpleStatus: targetSimpleStatus,
           partnershipId: transitionPartnershipId ? Number(transitionPartnershipId) : null,
-          ownerConfirmed,
-          evidenceReference: evidenceRef,
+          applicationDate,
+          expectedResponseDate,
+          confirmationReference,
+          nextAction,
           notes: transitionNotes,
         },
         adminToken
       );
-      onNotify('ok', `Lifecycle transitioned to ${LIFECYCLE_LABELS[nextState as PartnershipLifecycleState] || nextState}.`);
-      setOwnerConfirmed(false);
-      setEvidenceRef('');
+      onNotify('ok', `Partnership status updated to ${res.simpleStatusLabel || SIMPLE_STATUS_LABELS[targetSimpleStatus]}.`);
+      setApplicationDate('');
+      setConfirmationReference('');
       setTransitionNotes('');
       await loadDossier();
     } catch (err: any) {
-      onNotify('err', err?.message || 'Lifecycle transition rejected.');
+      onNotify('err', err?.message || 'Status update rejected.');
     } finally {
       setSubmitting(false);
     }
@@ -518,7 +533,7 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
             [
               { id: 'overview', label: 'Intelligence & Eligibility Matrix', show: true },
               { id: 'application', label: 'Application Prep & Enquiry Email', show: Boolean(pkg) },
-              { id: 'lifecycle', label: `Lifecycle & Audit (${lifecycleEvents.length})`, show: true },
+              { id: 'lifecycle', label: `Status & Audit (${lifecycleEvents.length})`, show: true },
               { id: 'edit', label: 'Update Research Record', show: true },
             ] as const
           )
@@ -816,8 +831,10 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
             </div>
 
             <div className="bg-white border border-[#E6E2DA] p-4 space-y-2">
-              <p className="text-[11px] font-mono uppercase text-[#5B6472]">Lifecycle & Next Action</p>
-              <p className="text-xs font-semibold text-[#0F1B2D]">{LIFECYCLE_LABELS[intel.lifecycle_state]}</p>
+              <p className="text-[11px] font-mono uppercase text-[#5B6472]">Partnership Status &amp; Next Action</p>
+              <p className="text-xs font-semibold text-[#0F1B2D]">
+                {dossier.simpleStatusLabel || formatSimpleStatusLabel(intel.lifecycle_state, dossier.hasLivePublicLink)}
+              </p>
               <p className="text-xs text-[#2C3545] leading-relaxed">{intel.recommended_next_action}</p>
               <p className="text-[11px] text-[#5B6472] pt-1">
                 Priority rationale: {intel.priority_explanation}
@@ -1094,7 +1111,7 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
                           {r.provenance.replace('_', ' ')}
                         </span>
                         <span className="border border-[#E2E8F0] px-2 py-0.5 text-[#334155]">
-                          {LIFECYCLE_LABELS[r.lifecycle_state]}
+                          {formatSimpleStatusLabel(r.lifecycle_state, dossier.hasLivePublicLink)}
                         </span>
                       </div>
                     </div>
@@ -1336,82 +1353,128 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
         </div>
       )}
 
-      {/* SUBVIEW 3: 27-STATE LIFECYCLE CONTROLLER & AUDIT HISTORY */}
+      {/* SUBVIEW 3: SIMPLIFIED PARTNERSHIP STATUS & AUDIT HISTORY */}
       {subView === 'lifecycle' && (
         <div className="space-y-6">
           <div className="bg-white border border-[#E6E2DA] p-5">
-            <h3 className="font-serif text-lg text-[#0F1B2D] mb-1">27-State Auditable Lifecycle Controller</h3>
-            <p className="text-xs text-[#5B6472] mb-4">
-              Current state: <strong className="text-[#0F1B2D]">{LIFECYCLE_LABELS[intel.lifecycle_state]}</strong>. Commercial activation states remain locked while the Global Commercial Switch is disabled.
+            <h3 className="font-serif text-lg text-[#0F1B2D] mb-1">Partnership Status &amp; Application Tracking</h3>
+            <p className="text-xs text-[#5B6472] mb-2">
+              Current status:{' '}
+              <strong className="text-[#0F1B2D]">
+                {dossier.simpleStatusLabel || formatSimpleStatusLabel(intel.lifecycle_state, dossier.hasLivePublicLink)}
+              </strong>
+              . Select any practical status directly without intermediate steps.
+            </p>
+            <p className="text-[11px] text-[#4A5568] bg-[#FAF9F5] border border-[#E6E2DA] px-3 py-2 mb-4">
+              Application tracking is separate from public affiliate link publication. Selecting <strong>Submitted</strong>,{' '}
+              <strong>Under Review</strong>, or <strong>Approved</strong> never automatically publishes a referral link.{' '}
+              <strong>Active</strong> reflects an actually published affiliate link enabled in the Affiliate Link &amp; Publication Control panel.
             </p>
 
-            <form onSubmit={handleTransition} className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div>
-                <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Target Allowed State *</label>
-                <select
-                  required
-                  value={nextState}
-                  onChange={(e) => setNextState(e.target.value)}
-                  className="w-full border border-[#D7D2C8] bg-white px-3 py-2"
-                >
-                  {dossier.allowedNextStates.map((st) => (
-                    <option key={st} value={st}>
-                      {LIFECYCLE_LABELS[st]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Apply To Relationship (optional)</label>
-                <select
-                  value={transitionPartnershipId}
-                  onChange={(e) => setTransitionPartnershipId(e.target.value)}
-                  className="w-full border border-[#D7D2C8] bg-white px-3 py-2"
-                >
-                  <option value="">Broker-level intelligence only</option>
-                  {relationships.map((r) => (
-                    <option key={r.id} value={String(r.id)}>
-                      #{r.id} — {r.relationship_name} ({r.applicant_type})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Evidence / Confirmation Reference</label>
-                <input
-                  value={evidenceRef}
-                  onChange={(e) => setEvidenceRef(e.target.value)}
-                  placeholder="e.g. Email confirmation date or portal ticket ID"
-                  className="w-full border border-[#D7D2C8] px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Audit Note</label>
-                <input
-                  value={transitionNotes}
-                  onChange={(e) => setTransitionNotes(e.target.value)}
-                  placeholder="Reason for state change..."
-                  className="w-full border border-[#D7D2C8] px-3 py-2"
-                />
-              </div>
-              <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2">
-                <label className="inline-flex items-center gap-2 text-[#0F1B2D]">
+            {['super_admin', 'commercial', 'compliance'].includes(adminRole) ? (
+              <form onSubmit={handleTransition} className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div>
+                  <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Partnership Status *</label>
+                  <select
+                    required
+                    value={targetSimpleStatus}
+                    onChange={(e) => setTargetSimpleStatus(e.target.value as SimplePartnershipStatus)}
+                    className="w-full border border-[#D7D2C8] bg-white px-3 py-2"
+                  >
+                    {SIMPLE_PARTNERSHIP_STATUSES.map((st) => {
+                      const activeBlocked = st === 'active' && !dossier.hasLivePublicLink;
+                      return (
+                        <option key={st} value={st} disabled={activeBlocked}>
+                          {SIMPLE_STATUS_LABELS[st]}
+                          {activeBlocked ? ' (enable affiliate link first)' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Apply To Relationship (optional)</label>
+                  <select
+                    value={transitionPartnershipId}
+                    onChange={(e) => setTransitionPartnershipId(e.target.value)}
+                    className="w-full border border-[#D7D2C8] bg-white px-3 py-2"
+                  >
+                    <option value="">Broker-level partnership record</option>
+                    {relationships.map((r) => (
+                      <option key={r.id} value={String(r.id)}>
+                        #{r.id} — {r.relationship_name} ({r.applicant_type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Application Date (optional)</label>
                   <input
-                    type="checkbox"
-                    checked={ownerConfirmed}
-                    onChange={(e) => setOwnerConfirmed(e.target.checked)}
+                    type="date"
+                    value={applicationDate}
+                    onChange={(e) => setApplicationDate(e.target.value)}
+                    className="w-full border border-[#D7D2C8] px-3 py-2"
                   />
-                  <span>Explicit owner confirmation (required for submitted, approved, authorised, active, or terminated states)</span>
-                </label>
-                <button
-                  type="submit"
-                  disabled={submitting || !nextState}
-                  className="inline-flex items-center gap-1.5 bg-[#0F1B2D] text-white px-4 py-2 font-mono hover:bg-[#1A4B84] cursor-pointer disabled:opacity-60"
-                >
-                  <ShieldCheck className="w-4 h-4" /> Apply Lifecycle Transition
-                </button>
-              </div>
-            </form>
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Expected Response / Follow-Up Date (optional)</label>
+                  <input
+                    type="date"
+                    value={expectedResponseDate}
+                    onChange={(e) => setExpectedResponseDate(e.target.value)}
+                    className="w-full border border-[#D7D2C8] px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Confirmation / Portal Reference (optional)</label>
+                  <input
+                    value={confirmationReference}
+                    onChange={(e) => setConfirmationReference(e.target.value)}
+                    placeholder="e.g. impact.com campaign ID, email date, or ticket ref"
+                    className="w-full border border-[#D7D2C8] px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Next Action (optional)</label>
+                  <input
+                    value={nextAction}
+                    onChange={(e) => setNextAction(e.target.value)}
+                    placeholder="e.g. Await partner manager approval email"
+                    className="w-full border border-[#D7D2C8] px-3 py-2"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Notes (optional)</label>
+                  <textarea
+                    rows={2}
+                    value={transitionNotes}
+                    onChange={(e) => setTransitionNotes(e.target.value)}
+                    placeholder="Optional notes recorded in the audit trail..."
+                    className="w-full border border-[#D7D2C8] px-3 py-2"
+                  />
+                </div>
+
+                <div className="md:col-span-2 flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={submitting || !targetSimpleStatus}
+                    className="inline-flex items-center gap-1.5 bg-[#0F1B2D] text-white px-4 py-2 font-mono hover:bg-[#1A4B84] cursor-pointer disabled:opacity-60"
+                  >
+                    <ShieldCheck className="w-4 h-4" /> {submitting ? 'Saving...' : 'Save Partnership Status'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <p className="text-xs text-[#5B6472]">
+                Read-only view. Status updates require Commercial, Compliance, or Super Admin permissions.
+              </p>
+            )}
           </div>
 
           <div className="bg-white border border-[#E6E2DA] p-5">
@@ -1421,22 +1484,20 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
                 <thead>
                   <tr className="border-b border-[#E6E2DA] font-mono text-[11px] text-[#5B6472] uppercase">
                     <th className="py-2 pr-3">Timestamp</th>
-                    <th className="py-2 pr-3">Transition</th>
+                    <th className="py-2 pr-3">Status Change</th>
                     <th className="py-2 pr-3">Actor</th>
-                    <th className="py-2 pr-3">Owner Confirmed</th>
-                    <th className="py-2">Notes / Evidence</th>
+                    <th className="py-2">Notes &amp; Reference</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EEEAE2]">
                   {lifecycleEvents.map((ev) => (
                     <tr key={ev.id}>
                       <td className="py-2 pr-3 font-mono text-[#5B6472] whitespace-nowrap">{ev.created_at}</td>
-                      <td className="py-2 pr-3 font-mono text-[#0F1B2D]">
-                        {ev.from_state ? `${ev.from_state} -> ` : ''}
-                        {ev.to_state}
+                      <td className="py-2 pr-3 font-mono text-[#0F1B2D]" title={`${ev.from_state || 'initial'} -> ${ev.to_state}`}>
+                        {ev.from_state ? `${formatSimpleStatusLabel(ev.from_state)} -> ` : ''}
+                        {formatSimpleStatusLabel(ev.to_state)}
                       </td>
                       <td className="py-2 pr-3">{ev.actor_email}</td>
-                      <td className="py-2 pr-3 font-mono">{ev.owner_confirmed ? 'YES' : 'No'}</td>
                       <td className="py-2 text-[#4A5568]">
                         {ev.notes}
                         {ev.evidence_reference ? ` [Ref: ${ev.evidence_reference}]` : ''}

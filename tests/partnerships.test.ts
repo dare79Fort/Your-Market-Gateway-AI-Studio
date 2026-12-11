@@ -16,6 +16,7 @@ import {
   escapeSafeCsvCell,
   validateLifecycleTransition,
 } from '../shared/partnerships/engine.ts';
+import { mapLifecycleToSimpleStatus } from '../shared/partnerships/types.ts';
 
 let server: http.Server;
 let baseUrl: string;
@@ -26,9 +27,9 @@ let editorToken: string;
 
 async function reqJson(
   urlPath: string,
-  options: { method?: string; body?: unknown; token?: string; redirect?: RequestRedirect } = {}
+  options: { method?: string; body?: unknown; token?: string; redirect?: RequestRedirect; headers?: Record<string, string> } = {}
 ): Promise<{ status: number; data: any; headers: Headers; rawText: string }> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...(options.headers || {}) };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
   const res = await fetch(`${baseUrl}${urlPath}`, {
@@ -166,7 +167,8 @@ test('1. Auth & RBAC: unauthenticated requests blocked (401) and editor role den
 
   const researcherAllowedRead = await reqJson('/api/admin/partnerships/dashboard', { token: researcherToken });
   assert.equal(researcherAllowedRead.status, 200);
-  assert.equal(researcherAllowedRead.headers.get('cache-control'), 'no-store, private');
+  assert.match(researcherAllowedRead.headers.get('cache-control') || '', /no-store/);
+  assert.match(researcherAllowedRead.headers.get('x-robots-tag') || '', /noindex/);
 
   // Researcher cannot export partnership data (commercial/compliance/super_admin only)
   const researcherDeniedExport = await reqJson('/api/admin/partnerships/export?format=json', { token: researcherToken });
@@ -310,69 +312,111 @@ test('5. Reusable partner profiles enforce sensitive-data minimisation guard & t
   assert.equal(clean.data.ok, true);
 });
 
-test('6. 27-state lifecycle engine enforces owner confirmation while removing redundant global lock', async () => {
-  // Pure unit checks on state machine
-  const badJump = validateLifecycleTransition({
+test('6. Simplified 10-status direct partnership workflow, optional tracking metadata, audit trail & strict separation from public link activation', async () => {
+  // Pure unit checks on simplified status mapping and direct selection
+  assert.equal(mapLifecycleToSimpleStatus('programme_research_pending', false), 'not_applied');
+  assert.equal(mapLifecycleToSimpleStatus('application_prepared', false), 'application_in_progress');
+  assert.equal(mapLifecycleToSimpleStatus('application_submitted', false), 'submitted');
+  assert.equal(mapLifecycleToSimpleStatus('awaiting_broker_approval', false), 'under_review');
+  assert.equal(mapLifecycleToSimpleStatus('partnership_approved', false), 'approved');
+  assert.equal(mapLifecycleToSimpleStatus('partnership_active', true), 'active');
+  assert.equal(mapLifecycleToSimpleStatus('partnership_active', false), 'approved');
+  assert.equal(mapLifecycleToSimpleStatus('existing_partnership_identified', true), 'active');
+  assert.equal(mapLifecycleToSimpleStatus('application_rejected', false), 'rejected');
+  assert.equal(mapLifecycleToSimpleStatus('partnership_suspended', false), 'suspended');
+  assert.equal(mapLifecycleToSimpleStatus('partnership_terminated', false), 'terminated');
+  assert.equal(mapLifecycleToSimpleStatus('programme_unavailable', false), 'not_pursuing');
+
+  // Direct jump without sequential intermediate steps is allowed
+  const directToSubmitted = validateLifecycleTransition({
     fromState: 'programme_research_pending',
-    toState: 'partnership_active',
-    ownerConfirmed: true,
-    globalCommercialActive: true,
-  });
-  assert.equal(badJump.allowed, false);
-
-  const missingOwnerConfirm = validateLifecycleTransition({
-    fromState: 'owner_review_required',
     toState: 'application_submitted',
-    ownerConfirmed: false,
-    globalCommercialActive: false,
+    hasLivePublicLink: false,
   });
-  assert.equal(missingOwnerConfirm.allowed, false);
-  assert.equal(missingOwnerConfirm.requiresOwnerConfirmation, true);
+  assert.equal(directToSubmitted.allowed, true);
 
-  // Under Owner Directive: explicit owner confirmation activates approved partnership directly without global platform lock
-  const directActivate = validateLifecycleTransition({
+  const directToApproved = validateLifecycleTransition({
+    fromState: 'application_eligibility_established',
+    toState: 'partnership_approved',
+    hasLivePublicLink: false,
+  });
+  assert.equal(directToApproved.allowed, true);
+
+  // Active status is strictly rejected unless an actual live public affiliate link exists
+  const activeWithoutLink = validateLifecycleTransition({
     fromState: 'partnership_approved',
     toState: 'partnership_active',
-    ownerConfirmed: true,
-    globalCommercialActive: false,
+    hasLivePublicLink: false,
   });
-  assert.equal(directActivate.allowed, true);
+  assert.equal(activeWithoutLink.allowed, false);
 
-  // Activation without explicit owner confirmation is still blocked (no auto-activation)
-  const unconfirmedActivate = validateLifecycleTransition({
+  const activeWithLink = validateLifecycleTransition({
     fromState: 'partnership_approved',
     toState: 'partnership_active',
-    ownerConfirmed: false,
-    globalCommercialActive: false,
+    hasLivePublicLink: true,
   });
-  assert.equal(unconfirmedActivate.allowed, false);
-  assert.equal(unconfirmedActivate.requiresOwnerConfirmation, true);
+  assert.equal(activeWithLink.allowed, true);
 
-  // Live API transition test on Pepperstone
+  // Live API direct status updates on Pepperstone (no sequential blockers)
   const dash = await reqJson('/api/admin/partnerships/dashboard?q=pepperstone', { token: superAdminToken });
   const pep = dash.data.brokers.find((b: any) => b.broker_slug === 'pepperstone');
   assert.ok(pep);
 
-  // Invalid direct jump to partnership_active rejected
-  const apiInvalid = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
+  // Setting Active without an enabled public affiliate link is rejected (400)
+  const apiActiveBlocked = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
     method: 'POST',
     token: superAdminToken,
-    body: { toState: 'partnership_active', ownerConfirmed: true },
+    body: { simpleStatus: 'active' },
   });
-  assert.equal(apiInvalid.status, 400);
+  assert.equal(apiActiveBlocked.status, 400);
+  assert.match(apiActiveBlocked.data.error, /Active status/i);
 
-  // Valid step forward succeeds & creates audit event
+  // Direct jump from Not Applied -> Under Review with optional tracking fields succeeds immediately
+  const apiUnderReview = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
+    method: 'POST',
+    token: superAdminToken,
+    body: {
+      simpleStatus: 'under_review',
+      applicationDate: '2026-06-01',
+      expectedResponseDate: '2026-06-15',
+      confirmationReference: 'IMPACT-PEP-1234',
+      nextAction: 'Await impact.com campaign approval email',
+      notes: 'Submitted via Topquest Limited impact.com account.',
+    },
+  });
+  assert.equal(apiUnderReview.status, 200);
+  assert.equal(apiUnderReview.data.simpleStatus, 'under_review');
+  assert.equal(apiUnderReview.data.simpleStatusLabel, 'Under Review');
+
+  // Direct update to Approved succeeds and NEVER auto-publishes a public referral link
+  const apiApproved = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
+    method: 'POST',
+    token: superAdminToken,
+    body: {
+      simpleStatus: 'approved',
+      confirmationReference: 'IMPACT-PEP-APPROVED',
+      notes: 'Approved on impact.com; awaiting manual link entry.',
+    },
+  });
+  assert.equal(apiApproved.status, 200);
+  assert.equal(apiApproved.data.simpleStatus, 'approved');
+
+  // Verify public broker profile still has commercialEligible === false (strict separation!)
+  const pubPep = await reqJson('/api/public/brokers/pepperstone?country=GB');
+  assert.equal(pubPep.status, 200);
+  assert.equal(pubPep.data.referral.commercialEligible, false);
+
+  // Verify audit trail & optional metadata persisted and dashboard simpleStatus filter works
   const dossier = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}`, { token: superAdminToken });
-  const nextValid = dossier.data.allowedNextStates.find((s: string) => s === 'application_prepared' || s === 'application_preparation_pending');
-  assert.ok(nextValid);
+  assert.equal(dossier.status, 200);
+  assert.equal(dossier.data.simpleStatus, 'approved');
+  assert.equal(dossier.data.intelligence.follow_up_date, '2026-06-15');
+  assert.equal(dossier.data.intelligence.recommended_next_action, 'Await impact.com campaign approval email');
+  assert.ok(dossier.data.lifecycleEvents.some((e: any) => e.evidence_reference === 'IMPACT-PEP-1234'));
 
-  const apiValid = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
-    method: 'POST',
-    token: superAdminToken,
-    body: { toState: nextValid, notes: 'Prepared corporate application package for review.' },
-  });
-  assert.equal(apiValid.status, 200);
-  assert.equal(apiValid.data.toState, nextValid);
+  const filteredApproved = await reqJson('/api/admin/partnerships/dashboard?simpleStatus=approved', { token: superAdminToken });
+  assert.equal(filteredApproved.status, 200);
+  assert.equal(filteredApproved.data.brokers.some((b: any) => b.broker_slug === 'pepperstone'), true);
 });
 
 test('7. Shared affiliate networks consolidation, batch preparation, unsafe URL rejection & CSV formula neutralization', async () => {
@@ -764,3 +808,154 @@ test('10. Simplified owner-controlled affiliate link lifecycle (Express): create
   assert.equal(pubAfterDelete.data.referral.commercialEligible, false);
   assert.ok(pubAfterDelete.data.broker.official_website.startsWith('https://'));
 });
+
+test('11. Phase 4A.1 Administration Security Hardening: noindex/no-store headers, search exclusion, Worker direct status parity & login rate limiting', async () => {
+  // 1. Public robots.txt excludes /admin and /api/admin; sitemap.xml excludes /admin
+  const robots = await reqJson('/robots.txt');
+  assert.equal(robots.status, 200);
+  assert.match(robots.rawText, /Disallow:\s*\/admin/i);
+  assert.match(robots.rawText, /Disallow:\s*\/api\/admin/i);
+
+  const sitemap = await reqJson('/sitemap.xml');
+  assert.equal(sitemap.status, 200);
+  assert.equal(sitemap.rawText.includes('/admin'), false);
+
+  // 2. Express admin endpoints return strict no-store + X-Robots-Tag: noindex
+  const overview = await reqJson('/api/admin/overview', { token: superAdminToken });
+  assert.equal(overview.status, 200);
+  assert.match(overview.headers.get('cache-control') || '', /no-store/);
+  assert.match(overview.headers.get('x-robots-tag') || '', /noindex/);
+
+  // 3. Express login rate limiting: 8 failed attempts -> 9th returns 429 + Retry-After
+  const rateLimitEmail = 'bruteforce-test@yourmarketgateway.com';
+  const rateLimitHeaders = { 'X-Forwarded-For': '203.0.113.55' };
+  for (let i = 0; i < 8; i++) {
+    const attempt = await reqJson('/api/admin/auth/login', {
+      method: 'POST',
+      headers: rateLimitHeaders,
+      body: { email: rateLimitEmail, password: 'WrongPassword!123' },
+    });
+    assert.equal(attempt.status, 401);
+  }
+  const blockedExpress = await reqJson('/api/admin/auth/login', {
+    method: 'POST',
+    headers: rateLimitHeaders,
+    body: { email: rateLimitEmail, password: 'WrongPassword!123' },
+  });
+  assert.equal(blockedExpress.status, 429);
+  assert.ok(Number(blockedExpress.headers.get('retry-after')) >= 60);
+
+  // 4. Cloudflare Worker parity: /admin headers, direct 10-status workflow, and D1 login rate limiting
+  const sqlite = new Database(':memory:');
+  sqlite.pragma('foreign_keys = ON');
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0001_schema.sql'), 'utf8'));
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0002_seed.sql'), 'utf8'));
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0003_phase4a_partnerships.sql'), 'utf8'));
+
+  const mockAssets: NonNullable<WorkerEnv['ASSETS']> = {
+    async fetch() {
+      return new Response('<!doctype html><html><body><div id="root"></div></body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    },
+  };
+
+  const workerEnv: WorkerEnv = {
+    DB: createMockD1(sqlite),
+    ASSETS: mockAssets,
+    APP_URL: 'https://yourmarketgateway.com',
+    YMG_SESSION_SECRET: 'test-session-secret-4a1-0123456789abcdef',
+    YMG_ADMIN_BOOTSTRAP_SECRET: 'test-bootstrap-secret-4a1-0123456789',
+  };
+
+  // Worker /admin SPA route serves non-cacheable noindex headers
+  const adminPageRes = await worker.fetch(new Request('https://yourmarketgateway.com/admin'), workerEnv);
+  assert.equal(adminPageRes.status, 200);
+  assert.match(adminPageRes.headers.get('cache-control') || '', /no-store/);
+  assert.match(adminPageRes.headers.get('x-robots-tag') || '', /noindex/);
+
+  // Bootstrap Worker admin
+  const bootRes = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/auth/bootstrap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'worker-4a1@yourmarketgateway.com',
+        displayName: 'Worker 4A1 Admin',
+        password: 'WorkerStrongPassword!2026',
+        bootstrapSecret: workerEnv.YMG_ADMIN_BOOTSTRAP_SECRET,
+      }),
+    }),
+    workerEnv
+  );
+  assert.equal(bootRes.status, 201);
+  const { token } = (await bootRes.json()) as { token: string };
+
+  // Worker direct 10-status update on Pepperstone
+  const wDash = await (
+    await worker.fetch(
+      new Request('https://yourmarketgateway.com/api/admin/partnerships/dashboard?q=pepperstone', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      workerEnv
+    )
+  ).json() as any;
+  const wPep = wDash.brokers.find((b: any) => b.broker_slug === 'pepperstone');
+  assert.ok(wPep);
+
+  const wActiveBlocked = await worker.fetch(
+    new Request(`https://yourmarketgateway.com/api/admin/partnerships/brokers/${wPep.broker_id}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ simpleStatus: 'active' }),
+    }),
+    workerEnv
+  );
+  assert.equal(wActiveBlocked.status, 400);
+
+  const wDirectApproved = await worker.fetch(
+    new Request(`https://yourmarketgateway.com/api/admin/partnerships/brokers/${wPep.broker_id}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        simpleStatus: 'approved',
+        applicationDate: '2026-06-02',
+        expectedResponseDate: '2026-06-20',
+        confirmationReference: 'W-PEP-001',
+        nextAction: 'Prepare link after partner confirmation',
+      }),
+    }),
+    workerEnv
+  );
+  assert.equal(wDirectApproved.status, 200);
+  assert.match(wDirectApproved.headers.get('x-robots-tag') || '', /noindex/);
+  const wApprovedBody = (await wDirectApproved.json()) as any;
+  assert.equal(wApprovedBody.simpleStatus, 'approved');
+
+  // Worker D1-backed login rate limiting: 8 failed attempts -> 9th returns 429
+  for (let i = 0; i < 8; i++) {
+    const failRes = await worker.fetch(
+      new Request('https://yourmarketgateway.com/api/admin/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.42' },
+        body: JSON.stringify({ email: 'worker-4a1@yourmarketgateway.com', password: 'InvalidPassword!999' }),
+      }),
+      workerEnv
+    );
+    assert.equal(failRes.status, 401);
+  }
+  const blockedWorker = await worker.fetch(
+    new Request('https://yourmarketgateway.com/api/admin/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.42' },
+      body: JSON.stringify({ email: 'worker-4a1@yourmarketgateway.com', password: 'InvalidPassword!999' }),
+    }),
+    workerEnv
+  );
+  assert.equal(blockedWorker.status, 429);
+  assert.ok(Number(blockedWorker.headers.get('retry-after')) >= 60);
+
+  sqlite.close();
+});
+

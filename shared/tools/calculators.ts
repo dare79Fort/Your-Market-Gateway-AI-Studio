@@ -2005,6 +2005,9 @@ export interface MarketSessionInfo {
   openDisplayHour: number;
   closeDisplayHour: number;
   localTimeFormatted: string;
+  localWeekday: string;
+  localDateFormatted: string;
+  localDateTimeFormatted: string;
   isOpen: boolean;
   countdownLabel: string;
   minutesUntilTransition: number;
@@ -2025,25 +2028,36 @@ export interface SessionOverlapWindow {
 
 export interface MarketSessionsSnapshot {
   timestampIso: string;
+  utcDateFormatted: string;
   utcTimeFormatted: string;
   displayTimeZone: string;
+  displayDateFormatted: string;
   displayTimeFormatted: string;
   displayNowHour: number;
   isWeekend: boolean;
   weeklyMarketCountdown: string;
+  minutesUntilGlobalTransition: number;
+  nextGlobalTransitionUtcIso: string;
+  nextGlobalTransitionDisplayFormatted: string;
+  globalBoundaryNote: string;
   sessions: MarketSessionInfo[];
   overlapWindows: SessionOverlapWindow[];
   activeOverlaps: string[];
 }
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 function getLocalClockParts(date: Date, timeZone: string): {
   year: number;
   month: number;
   day: number;
   weekday: string;
+  weekdayIndex: number;
   hour: number;
   minute: number;
   formatted: string;
+  dateFormatted: string;
 } {
   try {
     const parts = new Intl.DateTimeFormat('en-GB', {
@@ -2060,29 +2074,42 @@ function getLocalClockParts(date: Date, timeZone: string): {
     const year = Number(get('year'));
     const month = Number(get('month'));
     const day = Number(get('day'));
-    const weekday = parts.find((p) => p.type === 'weekday')?.value || 'Mon';
+    const rawWeekday = parts.find((p) => p.type === 'weekday')?.value || 'Mon';
+    const weekday = rawWeekday.slice(0, 3);
+    const weekdayIndex = Math.max(0, SHORT_WEEKDAYS.indexOf(weekday as (typeof SHORT_WEEKDAYS)[number]));
     const hour = Number(get('hour')) % 24;
     const minute = Number(get('minute'));
+    const monthLabel = SHORT_MONTHS[Math.max(0, Math.min(11, month - 1))];
     return {
       year,
       month,
       day,
       weekday,
+      weekdayIndex,
       hour,
       minute,
       formatted: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+      dateFormatted: `${weekday}, ${String(day).padStart(2, '0')} ${monthLabel} ${year}`,
     };
   } catch {
     const h = date.getUTCHours();
     const m = date.getUTCMinutes();
+    const weekdayIndex = date.getUTCDay();
+    const weekday = SHORT_WEEKDAYS[weekdayIndex];
+    const year = date.getUTCFullYear();
+    const month = date.getUTCMonth() + 1;
+    const day = date.getUTCDate();
+    const monthLabel = SHORT_MONTHS[month - 1];
     return {
-      year: date.getUTCFullYear(),
-      month: date.getUTCMonth() + 1,
-      day: date.getUTCDate(),
-      weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getUTCDay()],
+      year,
+      month,
+      day,
+      weekday,
+      weekdayIndex,
       hour: h,
       minute: m,
       formatted: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+      dateFormatted: `${weekday}, ${String(day).padStart(2, '0')} ${monthLabel} ${year}`,
     };
   }
 }
@@ -2102,6 +2129,68 @@ function getTimeZoneOffsetMinutes(date: Date, timeZone: string): number {
     0
   );
   return Math.round((asUtcMs - actualUtcMs) / 60_000);
+}
+
+function addCalendarDays(
+  year: number,
+  month: number,
+  day: number,
+  deltaDays: number
+): { year: number; month: number; day: number } {
+  const d = new Date(Date.UTC(year, month - 1, day + deltaDays));
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+  };
+}
+
+/**
+ * Converts a local wall-clock timestamp in an IANA timezone to the exact UTC Date,
+ * accounting dynamically for Daylight Saving Time transitions (including spring-forward and fall-back weekends).
+ */
+function zonedWallClockToUtc(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  timeZone: string
+): Date {
+  const wallAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  let guess = new Date(wallAsUtcMs);
+  for (let i = 0; i < 2; i++) {
+    const offsetMins = getTimeZoneOffsetMinutes(guess, timeZone);
+    guess = new Date(wallAsUtcMs - offsetMins * 60_000);
+  }
+  return guess;
+}
+
+/**
+ * Evaluates whether a given UTC instant falls within the conventional retail spot FX
+ * weekend recess: Friday 17:00 America/New_York to Sunday 17:00 America/New_York.
+ */
+function isInstantInGlobalFxWeekend(date: Date): boolean {
+  const ny = getLocalClockParts(date, 'America/New_York');
+  return (
+    ny.weekdayIndex === 6 ||
+    (ny.weekdayIndex === 5 && ny.hour >= 17) ||
+    (ny.weekdayIndex === 0 && ny.hour < 17)
+  );
+}
+
+function getNextGlobalFxOpenUtc(fromDate: Date): Date {
+  const ny = getLocalClockParts(fromDate, 'America/New_York');
+  const daysToSunday = ny.weekdayIndex === 0 && ny.hour < 17 ? 0 : (7 - ny.weekdayIndex) % 7 || 7;
+  const target = addCalendarDays(ny.year, ny.month, ny.day, daysToSunday);
+  return zonedWallClockToUtc(target.year, target.month, target.day, 17, 0, 'America/New_York');
+}
+
+function getNextGlobalFxCloseUtc(fromDate: Date): Date {
+  const ny = getLocalClockParts(fromDate, 'America/New_York');
+  const daysToFriday = ny.weekdayIndex === 5 && ny.hour < 17 ? 0 : (5 - ny.weekdayIndex + 7) % 7 || 7;
+  const target = addCalendarDays(ny.year, ny.month, ny.day, daysToFriday);
+  return zonedWallClockToUtc(target.year, target.month, target.day, 17, 0, 'America/New_York');
 }
 
 function formatDecimalHour(decimalHour: number): string {
@@ -2171,37 +2260,34 @@ export function getMarketSessionsStatus(
   now: Date = new Date(),
   displayTimeZone: string = 'UTC'
 ): MarketSessionsSnapshot {
-  const utcDay = now.getUTCDay(); // 0=Sun, 6=Sat
-  const utcHour = now.getUTCHours();
-  const utcMinute = now.getUTCMinutes();
-  const utcTotalMinsInWeek = utcDay * 1440 + utcHour * 60 + utcMinute;
-
-  // Institutional spot FX market closed roughly Friday 22:00 UTC to Sunday 21:00 UTC
-  const isWeekend =
-    utcDay === 6 ||
-    (utcDay === 5 && utcHour >= 22) ||
-    (utcDay === 0 && utcHour < 21);
-
-  let weeklyMarketCountdown: string;
-  if (isWeekend) {
-    const sundayOpenMins = 0 * 1440 + 21 * 60;
-    const minsToOpen =
-      utcDay === 0
-        ? sundayOpenMins - utcTotalMinsInWeek
-        : 7 * 1440 - utcTotalMinsInWeek + sundayOpenMins;
-    weeklyMarketCountdown = `FX market reopens in ${formatCountdown(minsToOpen)}`;
-  } else {
-    const fridayCloseMins = 5 * 1440 + 22 * 60;
-    const minsToClose =
-      utcTotalMinsInWeek <= fridayCloseMins
-        ? fridayCloseMins - utcTotalMinsInWeek
-        : 7 * 1440 - utcTotalMinsInWeek + fridayCloseMins;
-    weeklyMarketCountdown = `Weekend close in ${formatCountdown(minsToClose)}`;
-  }
-
+  const utcClock = getLocalClockParts(now, 'UTC');
   const displayOffsetHours = getTimeZoneOffsetMinutes(now, displayTimeZone) / 60;
   const displayClock = getLocalClockParts(now, displayTimeZone);
   const displayNowHour = displayClock.hour + displayClock.minute / 60;
+  const tzShortLabel =
+    displayTimeZone === 'UTC'
+      ? 'UTC'
+      : displayTimeZone.split('/').pop()?.replace(/_/g, ' ') || displayTimeZone;
+
+  // Conventional retail spot FX trading week: Sunday 17:00 to Friday 17:00 New York time (dynamically DST-aware)
+  const isWeekend = isInstantInGlobalFxWeekend(now);
+  const nextGlobalTransitionUtc = isWeekend
+    ? getNextGlobalFxOpenUtc(now)
+    : getNextGlobalFxCloseUtc(now);
+  const minutesUntilGlobalTransition = Math.max(
+    0,
+    Math.round((nextGlobalTransitionUtc.getTime() - now.getTime()) / 60_000)
+  );
+  const weeklyMarketCountdown = isWeekend
+    ? `FX market reopens in ${formatCountdown(minutesUntilGlobalTransition)}`
+    : `Weekend close in ${formatCountdown(minutesUntilGlobalTransition)}`;
+
+  const nextTransitionDisplayClock = getLocalClockParts(nextGlobalTransitionUtc, displayTimeZone);
+  const nextGlobalTransitionDisplayFormatted = `${nextTransitionDisplayClock.dateFormatted} · ${nextTransitionDisplayClock.formatted} (${tzShortLabel})`;
+  const nextTransitionUtcClock = getLocalClockParts(nextGlobalTransitionUtc, 'UTC');
+  const globalBoundaryNote = `Conventional retail spot FX week runs approximately Sunday 17:00 to Friday 17:00 New York time (next ${
+    isWeekend ? 'reopening' : 'weekend close'
+  }: ${nextTransitionUtcClock.dateFormatted} ${nextTransitionUtcClock.formatted} UTC / ${nextGlobalTransitionDisplayFormatted}). Actual broker and instrument trading hours may vary.`;
 
   const defs: Array<{
     id: MarketSessionInfo['id'];
@@ -2269,29 +2355,59 @@ export function getMarketSessionsStatus(
     let minutesUntilTransition = 0;
     let countdownLabel = '';
     if (isOpen) {
-      minutesUntilTransition = Math.max(0, Math.round((def.closeLocalHour - localDecimal) * 60));
-      countdownLabel = `Closes in ${formatCountdown(minutesUntilTransition)}`;
-    } else if (isWeekend) {
-      // Approximate countdown to next session open after Sunday 21:00 UTC
-      const dayIdx = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(local.weekday);
-      let daysAhead = 0;
-      if (dayIdx === 6) daysAhead = 2; // Sat -> Mon
-      else if (dayIdx === 0) daysAhead = 1; // Sun -> Mon
-      else if (dayIdx === 5 && localDecimal >= def.closeLocalHour) daysAhead = 3; // Fri evening -> Mon
-      else if (localDecimal >= def.openLocalHour) daysAhead = 1;
-      minutesUntilTransition = Math.max(
+      const localCloseUtc = zonedWallClockToUtc(
+        local.year,
+        local.month,
+        local.day,
+        def.closeLocalHour,
         0,
-        Math.round((daysAhead * 24 + def.openLocalHour - localDecimal) * 60)
+        def.timeZone
       );
-      countdownLabel = `Opens in ${formatCountdown(minutesUntilTransition)}`;
+      const effectiveCloseMs = Math.min(localCloseUtc.getTime(), nextGlobalTransitionUtc.getTime());
+      minutesUntilTransition = Math.max(0, Math.round((effectiveCloseMs - now.getTime()) / 60_000));
+      countdownLabel = `Closes in ${formatCountdown(minutesUntilTransition)}`;
     } else {
-      const hoursUntilOpen =
-        localDecimal < def.openLocalHour
-          ? def.openLocalHour - localDecimal
-          : 24 - localDecimal + def.openLocalHour;
-      const extraWeekendHours =
-        local.weekday === 'Fri' && localDecimal >= def.closeLocalHour ? 48 : 0;
-      minutesUntilTransition = Math.max(0, Math.round((hoursUntilOpen + extraWeekendHours) * 60));
+      let nextOpenMs: number | null = null;
+      for (let delta = 0; delta <= 7; delta++) {
+        const cal = addCalendarDays(local.year, local.month, local.day, delta);
+        const candOpenUtc = zonedWallClockToUtc(
+          cal.year,
+          cal.month,
+          cal.day,
+          def.openLocalHour,
+          0,
+          def.timeZone
+        );
+        const candLocal = getLocalClockParts(candOpenUtc, def.timeZone);
+        if (candLocal.weekday === 'Sat' || candLocal.weekday === 'Sun') continue;
+
+        let effectiveOpenUtc = candOpenUtc;
+        if (isInstantInGlobalFxWeekend(candOpenUtc)) {
+          // If the regional session's local open falls before Sunday 17:00 NY (e.g. Sydney Mon 08:00 AEDT in EST),
+          // active spot FX trading begins when the global market opens at Sunday 17:00 NY.
+          const globalReopenAfter = getNextGlobalFxOpenUtc(candOpenUtc);
+          const candCloseUtc = zonedWallClockToUtc(
+            cal.year,
+            cal.month,
+            cal.day,
+            def.closeLocalHour,
+            0,
+            def.timeZone
+          );
+          if (globalReopenAfter.getTime() < candCloseUtc.getTime()) {
+            effectiveOpenUtc = globalReopenAfter;
+          } else {
+            continue;
+          }
+        }
+
+        if (effectiveOpenUtc.getTime() > now.getTime()) {
+          nextOpenMs = effectiveOpenUtc.getTime();
+          break;
+        }
+      }
+      minutesUntilTransition =
+        nextOpenMs !== null ? Math.max(0, Math.round((nextOpenMs - now.getTime()) / 60_000)) : 0;
       countdownLabel = `Opens in ${formatCountdown(minutesUntilTransition)}`;
     }
 
@@ -2304,6 +2420,9 @@ export function getMarketSessionsStatus(
       openDisplayTime: formatDecimalHour(openDisplayHour),
       closeDisplayTime: formatDecimalHour(closeDisplayHour),
       localTimeFormatted: local.formatted,
+      localWeekday: local.weekday,
+      localDateFormatted: local.dateFormatted,
+      localDateTimeFormatted: `${local.dateFormatted} · ${local.formatted}`,
       isOpen,
       countdownLabel,
       minutesUntilTransition,
@@ -2367,7 +2486,7 @@ export function getMarketSessionsStatus(
         startDisplayTime: formatDecimalHour(startDisp),
         endDisplayTime: formatDecimalHour(endDisp),
         durationHours: overlap.durationHours,
-        isActive: sA.isOpen && sB.isOpen,
+        isActive: !isWeekend && sA.isOpen && sB.isOpen,
       });
     }
   }
@@ -2378,12 +2497,18 @@ export function getMarketSessionsStatus(
 
   return {
     timestampIso: now.toISOString(),
-    utcTimeFormatted: `${String(utcHour).padStart(2, '0')}:${String(utcMinute).padStart(2, '0')} UTC`,
+    utcDateFormatted: utcClock.dateFormatted,
+    utcTimeFormatted: `${utcClock.formatted} UTC`,
     displayTimeZone,
-    displayTimeFormatted: `${displayClock.formatted} (${displayTimeZone === 'UTC' ? 'UTC' : displayTimeZone.split('/').pop()?.replace(/_/g, ' ') || displayTimeZone})`,
+    displayDateFormatted: displayClock.dateFormatted,
+    displayTimeFormatted: `${displayClock.formatted} (${tzShortLabel})`,
     displayNowHour,
     isWeekend,
     weeklyMarketCountdown,
+    minutesUntilGlobalTransition,
+    nextGlobalTransitionUtcIso: nextGlobalTransitionUtc.toISOString(),
+    nextGlobalTransitionDisplayFormatted,
+    globalBoundaryNote,
     sessions,
     overlapWindows,
     activeOverlaps,

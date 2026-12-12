@@ -7,9 +7,18 @@ export const DEFAULT_AFFILIATE_DISCLOSURE =
 export const DEFAULT_RISK_WARNING =
   'Trading leveraged financial instruments (including forex and CFDs) carries a high risk of losing money rapidly. Ensure you understand how these products work and whether you can afford to take the high risk of losing your money.';
 
+export interface ReferralDiagnosticCheck {
+  check: string;
+  passed: boolean;
+  category: 'status' | 'restriction' | 'safety';
+  detail: string;
+}
+
 export interface ReferralEvaluationResult {
   allowed: boolean;
+  statusSummary: 'active' | 'inactive' | 'restricted';
   reasons: string[];
+  checks: ReferralDiagnosticCheck[];
   referralCode: string | null;
   destinationUrl: string | null;
   disclosure: string | null;
@@ -64,6 +73,16 @@ function isDateWithinWindow(effectiveDate: string | null, expiryDate: string | n
   if (effectiveDate && nowIso < effectiveDate) return false;
   if (expiryDate && nowIso > expiryDate) return false;
   return true;
+}
+
+function parseJsonStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 export function evaluateReferralLinkById(
@@ -123,7 +142,16 @@ export function evaluateReferralLinkById(
   if (!row) {
     return {
       allowed: false,
+      statusSummary: 'inactive',
       reasons: ['Referral link record not found.'],
+      checks: [
+        {
+          check: 'Referral Record',
+          passed: false,
+          category: 'status',
+          detail: 'Referral link record not found.',
+        },
+      ],
       referralCode: null,
       destinationUrl: null,
       disclosure: null,
@@ -149,7 +177,16 @@ export function evaluateReferralLinkByCode(
   if (!found) {
     return {
       allowed: false,
+      statusSummary: 'inactive',
       reasons: ['Referral link not found.'],
+      checks: [
+        {
+          check: 'Referral Record',
+          passed: false,
+          category: 'status',
+          detail: 'Referral link code not found.',
+        },
+      ],
       referralCode: null,
       destinationUrl: null,
       disclosure: null,
@@ -172,39 +209,103 @@ export function evaluateReferralLinkByCode(
  */
 function evaluateRow(row: ReferralJoinRow): ReferralEvaluationResult {
   const reasons: string[] = [];
+  const checks: ReferralDiagnosticCheck[] = [];
   const today = new Date().toISOString().slice(0, 10);
 
-  if (row.broker_publication_status !== 'published') {
+  const brokerPublished = row.broker_publication_status === 'published';
+  if (!brokerPublished) {
     reasons.push('Broker profile is not published.');
   }
+  checks.push({
+    check: 'Broker Publication',
+    passed: brokerPublished,
+    category: 'restriction',
+    detail: brokerPublished
+      ? 'Broker profile is published on the public directory.'
+      : `Broker publication status is '${row.broker_publication_status}'.`,
+  });
 
-  if (row.link_enabled !== 1) {
+  const linkEnabled = row.link_enabled === 1;
+  if (!linkEnabled) {
     reasons.push('Affiliate link is currently disabled.');
   }
+  checks.push({
+    check: 'Owner Link Publication',
+    passed: linkEnabled,
+    category: 'status',
+    detail: linkEnabled
+      ? 'Enabled for public referral publication.'
+      : 'Disabled by owner or emergency suspension.',
+  });
 
-  if (row.agreement_status === 'suspended' || row.agreement_status === 'expired') {
+  const agreementAllowed = row.agreement_status !== 'suspended' && row.agreement_status !== 'expired';
+  if (!agreementAllowed) {
     reasons.push(`Partnership agreement status is '${row.agreement_status}'.`);
   }
+  checks.push({
+    check: 'Partnership Agreement',
+    passed: agreementAllowed,
+    category: 'restriction',
+    detail: agreementAllowed
+      ? `Agreement status is '${row.agreement_status}' (not suspended or expired).`
+      : `Blocked because agreement status is '${row.agreement_status}'.`,
+  });
 
-  if (!isDateWithinWindow(row.prog_effective_date, row.prog_expiry_date, today)) {
+  const progWindowValid = isDateWithinWindow(row.prog_effective_date, row.prog_expiry_date, today);
+  const linkWindowValid = isDateWithinWindow(row.link_effective_date, row.link_expiry_date, today);
+  if (!progWindowValid) {
     reasons.push('Affiliate programme is outside its effective date window.');
   }
-
-  if (!isDateWithinWindow(row.link_effective_date, row.link_expiry_date, today)) {
+  if (!linkWindowValid) {
     reasons.push('Affiliate link is outside its effective date window.');
   }
+  checks.push({
+    check: 'Effective Date Window',
+    passed: progWindowValid && linkWindowValid,
+    category: 'restriction',
+    detail:
+      progWindowValid && linkWindowValid
+        ? 'Active within configured date window (or no expiry set).'
+        : 'Outside configured effective or expiry date window.',
+  });
 
-  if (!isSafeHttpUrl(row.destination_url)) {
+  const urlSafe = isSafeHttpUrl(row.destination_url);
+  if (!urlSafe) {
     reasons.push('Affiliate referral URL is invalid or uses an unsafe protocol.');
   }
+  checks.push({
+    check: 'Destination URL Safety',
+    passed: urlSafe,
+    category: 'safety',
+    detail: urlSafe
+      ? 'Validated HTTP(S) partner destination URL.'
+      : 'Destination URL is missing, malformed, or uses an unsafe protocol.',
+  });
 
   const disclosure = (row.link_disclosure || row.prog_disclosure || DEFAULT_AFFILIATE_DISCLOSURE).trim();
   const riskWarning = (row.link_risk_warning || row.prog_risk_warning || DEFAULT_RISK_WARNING).trim();
+  checks.push({
+    check: 'Disclosures & Risk Warning',
+    passed: disclosure.length > 0 && riskWarning.length > 0,
+    category: 'safety',
+    detail: 'Affiliate disclosure and leveraged-trading risk warning attached.',
+  });
 
   const allowed = reasons.length === 0;
+  const hasRestrictionFailure = checks.some(
+    (c) => !c.passed && (c.category === 'restriction' || c.category === 'safety')
+  );
+  const statusSummary: ReferralEvaluationResult['statusSummary'] = allowed
+    ? 'active'
+    : hasRestrictionFailure
+    ? 'restricted'
+    : 'inactive';
+
   return {
     allowed,
+    statusSummary,
     reasons,
+    checks,
     referralCode: allowed ? row.referral_code : null,
     destinationUrl: allowed ? row.destination_url : null,
     disclosure: allowed ? disclosure : null,
@@ -228,7 +329,7 @@ export function findSafePublicReferralForBroker(
   disclosure: string | null;
   riskWarning: string | null;
 } {
-  // Respect explicit geographic / regulatory restrictions for the visitor's jurisdiction
+  // Respect explicit geographic, regulatory, and product restrictions for the visitor's jurisdiction
   if (jurisdictionId) {
     const jur = db
       .prepare('SELECT research_status FROM jurisdictions WHERE id = ?')
@@ -239,13 +340,21 @@ export function findSafePublicReferralForBroker(
 
     const bje = db
       .prepare(
-        `SELECT eligibility_status FROM broker_jurisdiction_eligibility
+        `SELECT eligibility_status, products_available_json FROM broker_jurisdiction_eligibility
          WHERE broker_id = ? AND jurisdiction_id = ? AND customer_category = ?
          LIMIT 1`
       )
-      .get(brokerId, jurisdictionId, customerCategory) as { eligibility_status: string } | undefined;
+      .get(brokerId, jurisdictionId, customerCategory) as
+      | { eligibility_status: string; products_available_json: string }
+      | undefined;
     if (bje && (bje.eligibility_status === 'restricted' || bje.eligibility_status === 'prohibited')) {
       return { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null };
+    }
+    if (bje && productSlug) {
+      const allowedProducts = parseJsonStringArray(bje.products_available_json);
+      if (allowedProducts.length > 0 && !allowedProducts.includes(productSlug)) {
+        return { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null };
+      }
     }
   }
 

@@ -6,7 +6,6 @@ import {
   BookOpen,
   Briefcase,
   Building2,
-  CheckCircle2,
   Database,
   Download,
   FileCheck2,
@@ -19,11 +18,11 @@ import {
   TrendingUp,
   Upload,
   Users,
-  XCircle,
 } from 'lucide-react';
 import { apiGet, apiSend, asArray, statusColorClass } from '../lib/api';
 import { usePageMeta, useYmg, type AdminUserSession } from '../context/YmgContext';
 import { PartnershipManagementPanel } from '../components/admin/PartnershipManagementPanel';
+import { CommercialSettingsDiagnosticsPanel } from '../components/admin/CommercialSettingsDiagnosticsPanel';
 
 type AdminTab =
   | 'overview'
@@ -45,11 +44,6 @@ interface AuthStatus {
   hasAdminUsers: boolean;
 }
 
-interface GateEvaluation {
-  allowed: boolean;
-  reasons: string[];
-  gates: Array<{ gate: string; passed: boolean; detail: string }>;
-}
 
 export function AdminDashboardPage() {
   usePageMeta(
@@ -98,6 +92,7 @@ export function AdminDashboardPage() {
   const [evidence, setEvidence] = useState<any[]>([]);
   const [affiliates, setAffiliates] = useState<{ programmes: any[]; links: any[] } | null>(null);
   const [activation, setActivation] = useState<any>(null);
+  const [commercialLoadError, setCommercialLoadError] = useState<string | null>(null);
   const [reports, setReports] = useState<{ clickBreakdown: any[]; partnerReports: any[] } | null>(null);
   const [articles, setArticles] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -243,15 +238,30 @@ export function AdminDashboardPage() {
           setBrokers(asArray(bRes?.brokers));
           setJurisdictions(asArray(jRes?.jurisdictions));
         } else if (tab === 'commercial') {
-          const [affRes, actRes] = await Promise.all([
+          setCommercialLoadError(null);
+          const [affSettled, actSettled] = await Promise.allSettled([
             apiGet<{ programmes?: any[]; links?: any[] }>('/api/admin/affiliates', adminToken),
             apiGet('/api/admin/activation', adminToken),
           ]);
-          setAffiliates({
-            programmes: asArray(affRes?.programmes),
-            links: asArray(affRes?.links),
-          });
-          setActivation(actRes);
+          const errs: string[] = [];
+          if (affSettled.status === 'fulfilled') {
+            setAffiliates({
+              programmes: asArray(affSettled.value?.programmes),
+              links: asArray(affSettled.value?.links),
+            });
+          } else {
+            setAffiliates(null);
+            errs.push(affSettled.reason?.message || 'Unable to load referral link diagnostics.');
+          }
+          if (actSettled.status === 'fulfilled') {
+            setActivation(actSettled.value ?? null);
+          } else {
+            setActivation(null);
+            errs.push(actSettled.reason?.message || 'Unable to load commercial settings.');
+          }
+          if (errs.length > 0) {
+            setCommercialLoadError(errs.join(' '));
+          }
         } else if (tab === 'reports') {
           const [repRes, bRes] = await Promise.all([
             apiGet<{ clickBreakdown?: any[]; partnerReports?: any[] }>('/api/admin/commercial-reports', adminToken),
@@ -378,19 +388,14 @@ export function AdminDashboardPage() {
     }
   };
 
-  const handleToggleActivation = async (level: string, targetId: number | string, enabled: boolean) => {
+  const handleToggleManagedLink = async (linkId: number, enabled: boolean) => {
     if (!adminToken) return;
     try {
-      await apiSend(
-        '/api/admin/activation/toggle',
-        'POST',
-        { level, targetId, enabled, reason: 'Admin console governance toggle' },
-        adminToken
-      );
-      notify('ok', `Updated ${level} activation control.`);
+      await apiSend(`/api/admin/referral-links/${linkId}`, 'PATCH', { link_enabled: enabled }, adminToken);
+      notify('ok', enabled ? 'Referral link enabled.' : 'Referral link suspended.');
       await loadTab('commercial');
     } catch (err: any) {
-      notify('err', err.message);
+      notify('err', err.message || 'Unable to update referral link status.');
     }
   };
 
@@ -558,7 +563,7 @@ export function AdminDashboardPage() {
     { id: 'jurisdictions', label: 'Jurisdictions', icon: Globe },
     { id: 'evidence', label: 'Evidence Queue', icon: FileCheck2 },
     { id: 'partnerships', label: 'Partnerships & Affiliates', icon: Briefcase, roles: ['super_admin', 'commercial', 'compliance', 'researcher'] },
-    { id: 'commercial', label: 'Commercial & 8-Level Controls', icon: Power, roles: ['super_admin', 'compliance', 'commercial'] },
+    { id: 'commercial', label: 'Commercial Settings & Diagnostics', icon: Power, roles: ['super_admin', 'compliance', 'commercial'] },
     { id: 'reports', label: 'Commercial Reports', icon: TrendingUp, roles: ['super_admin', 'compliance', 'commercial'] },
     { id: 'education', label: 'Education CMS', icon: BookOpen },
     { id: 'data', label: 'Import, Export & Backups', icon: Database },
@@ -1352,265 +1357,18 @@ export function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 5. COMMERCIAL & 8-LEVEL ACTIVATION MATRIX */}
-          {activeTab === 'commercial' && activation && affiliates && (
-            <div className="space-y-6">
-              <div className="bg-white border border-[#E6E2DA] p-6">
-                <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#EEEAE2]">
-                  <div>
-                    <h2 className="font-serif text-xl text-[#0F1B2D]">
-                      8-Level Commercial Activation Controls
-                    </h2>
-                    <p className="text-xs text-[#5B6472]">
-                      Server-enforced gating: every required level AND all 9 compliance gates must pass before any referral redirect activates.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Global + Category Controls */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-5 border-b border-[#EEEAE2]">
-                  {activation.controls.map((c: any) => (
-                    <div key={c.id} className="border border-[#E6E2DA] p-4 flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-[11px] font-mono uppercase text-[#5B6472]">
-                          Level: {c.scope_type} · {c.scope_key}
-                        </p>
-                        <p className="text-sm font-medium text-[#0F1B2D]">{c.label}</p>
-                        <p className="text-xs text-[#5B6472] mt-0.5">{c.reason || 'Default disabled'}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActivation(c.scope_type, c.scope_key, c.is_enabled !== 1)}
-                        className={`px-3 py-1.5 text-xs font-mono uppercase cursor-pointer border ${
-                          c.is_enabled === 1
-                            ? 'bg-[#146C43] text-white border-[#146C43]'
-                            : 'bg-white text-[#B42318] border-[#D7D2C8] hover:border-[#0F1B2D]'
-                        }`}
-                      >
-                        {c.is_enabled === 1 ? 'ENABLED' : 'DISABLED'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Scoped toggles: Brokers, Jurisdictions, Products */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5">
-                  <div>
-                    <p className="text-xs font-mono uppercase text-[#5B6472] mb-2">Broker Level</p>
-                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                      {activation.brokers.map((b: any) => (
-                        <div key={b.id} className="flex items-center justify-between text-xs border-b border-[#EEEAE2] py-1.5">
-                          <span className="text-[#0F1B2D] truncate pr-2">{b.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActivation('broker', b.id, b.commercial_enabled !== 1)}
-                            className={`font-mono px-2 py-0.5 cursor-pointer ${
-                              b.commercial_enabled === 1 ? 'text-[#146C43] font-semibold' : 'text-[#5B6472]'
-                            }`}
-                          >
-                            {b.commercial_enabled === 1 ? 'ON' : 'OFF'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-xs font-mono uppercase text-[#5B6472] mb-2">Jurisdiction Level</p>
-                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                      {activation.jurisdictions.map((j: any) => (
-                        <div key={j.id} className="flex items-center justify-between text-xs border-b border-[#EEEAE2] py-1.5">
-                          <span className="text-[#0F1B2D] truncate pr-2">{j.name} ({j.iso2})</span>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActivation('jurisdiction', j.id, j.commercial_enabled !== 1)}
-                            className={`font-mono px-2 py-0.5 cursor-pointer ${
-                              j.commercial_enabled === 1 ? 'text-[#146C43] font-semibold' : 'text-[#5B6472]'
-                            }`}
-                          >
-                            {j.commercial_enabled === 1 ? 'ON' : 'OFF'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-xs font-mono uppercase text-[#5B6472] mb-2">Product Level</p>
-                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                      {activation.products.map((p: any) => (
-                        <div key={p.id} className="flex items-center justify-between text-xs border-b border-[#EEEAE2] py-1.5">
-                          <span className="text-[#0F1B2D] truncate pr-2">{p.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActivation('product', p.id, p.commercial_enabled !== 1)}
-                            className={`font-mono px-2 py-0.5 cursor-pointer ${
-                              p.commercial_enabled === 1 ? 'text-[#146C43] font-semibold' : 'text-[#5B6472]'
-                            }`}
-                          >
-                            {p.commercial_enabled === 1 ? 'ON' : 'OFF'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Affiliate Programmes */}
-              <div className="bg-white border border-[#E6E2DA] p-6">
-                <h3 className="font-serif text-lg text-[#0F1B2D] mb-4">
-                  Affiliate Programmes ({affiliates.programmes.length})
-                </h3>
-                <div className="space-y-4">
-                  {affiliates.programmes.map((p: any) => (
-                    <div key={p.id} className="border border-[#E6E2DA] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      <div>
-                        <p className="font-medium text-sm text-[#0F1B2D]">{p.programme_name}</p>
-                        <p className="text-xs text-[#5B6472] font-mono">
-                          {p.broker_name} · {p.legal_name || 'Group level'} · Model: {p.commission_model}
-                        </p>
-                        <p className="text-xs text-[#4A5568] mt-1">{p.promotional_restrictions}</p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <select
-                          value={p.agreement_status}
-                          onChange={async (e) => {
-                            try {
-                              await apiSend(`/api/admin/affiliates/${p.id}`, 'PATCH', { agreement_status: e.target.value }, adminToken);
-                              notify('ok', 'Updated affiliate agreement status.');
-                              loadTab('commercial');
-                            } catch (err: any) {
-                              notify('err', err.message);
-                            }
-                          }}
-                          className="border border-[#D7D2C8] bg-white px-2 py-1"
-                        >
-                          <option value="research_only">Agreement: research_only</option>
-                          <option value="pending">Agreement: pending</option>
-                          <option value="active">Agreement: active</option>
-                          <option value="suspended">Agreement: suspended</option>
-                          <option value="expired">Agreement: expired</option>
-                        </select>
-                        <select
-                          value={p.compliance_status}
-                          onChange={async (e) => {
-                            try {
-                              await apiSend(`/api/admin/affiliates/${p.id}`, 'PATCH', { compliance_status: e.target.value }, adminToken);
-                              notify('ok', 'Updated compliance approval.');
-                              loadTab('commercial');
-                            } catch (err: any) {
-                              notify('err', err.message);
-                            }
-                          }}
-                          className="border border-[#D7D2C8] bg-white px-2 py-1"
-                        >
-                          <option value="unreviewed">Compliance: unreviewed</option>
-                          <option value="pending">Compliance: pending</option>
-                          <option value="approved">Compliance: approved</option>
-                          <option value="rejected">Compliance: rejected</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleActivation('campaign', p.id, p.campaign_enabled !== 1)}
-                          className={`px-2.5 py-1 font-mono border cursor-pointer ${
-                            p.campaign_enabled === 1 ? 'border-[#146C43] text-[#146C43]' : 'border-[#D7D2C8] text-[#5B6472]'
-                          }`}
-                        >
-                          Campaign: {p.campaign_enabled === 1 ? 'ON' : 'OFF'}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Referral Links + 9-Gate Audit Inspector */}
-              <div className="bg-white border border-[#E6E2DA] p-6">
-                <h3 className="font-serif text-lg text-[#0F1B2D] mb-4">
-                  Referral Links & Server-Side 9-Gate Evaluation ({affiliates.links.length})
-                </h3>
-                <div className="space-y-5">
-                  {affiliates.links.map((link: any) => {
-                    const evalResult: GateEvaluation = link.gateEvaluation;
-                    return (
-                      <div key={link.id} className="border border-[#E6E2DA] p-4 space-y-3">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <p className="font-mono text-xs text-[#1A4B84]">/api/referrals/go/{link.referral_code}</p>
-                            <p className="font-medium text-sm text-[#0F1B2D]">
-                              {link.broker_name} · {link.legal_name} · {link.jurisdiction_name} ({link.iso2}) · {link.product_name}
-                            </p>
-                            <p className="text-xs text-[#5B6472] mt-0.5">
-                              Category: {link.customer_category} · Logged clicks: <span className="tabular-nums">{link.click_count}</span>
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 text-xs">
-                            <span className={`font-mono font-semibold ${evalResult.allowed ? 'text-[#146C43]' : 'text-[#B42318]'}`}>
-                              {evalResult.allowed ? 'GATE OPEN (302 LIVE)' : 'BLOCKED (403)'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await apiSend(
-                                    `/api/admin/referral-links/${link.id}`,
-                                    'PATCH',
-                                    { link_enabled: link.link_enabled !== 1 },
-                                    adminToken
-                                  );
-                                  loadTab('commercial');
-                                } catch (err: any) {
-                                  notify('err', err.message);
-                                }
-                              }}
-                              className="border border-[#D7D2C8] px-2 py-1 font-mono cursor-pointer"
-                            >
-                              Link: {link.link_enabled === 1 ? 'ON' : 'OFF'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await apiSend(
-                                    `/api/admin/referral-links/${link.id}`,
-                                    'PATCH',
-                                    { compliance_approved: link.compliance_approved !== 1 },
-                                    adminToken
-                                  );
-                                  loadTab('commercial');
-                                } catch (err: any) {
-                                  notify('err', err.message);
-                                }
-                              }}
-                              className="border border-[#D7D2C8] px-2 py-1 font-mono cursor-pointer"
-                            >
-                              Compliance: {link.compliance_approved === 1 ? 'YES' : 'NO'}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-2 border-t border-[#EEEAE2]">
-                          {evalResult.gates.map((g) => (
-                            <div key={g.gate} className="text-[11px] flex items-start gap-1.5">
-                              {g.passed ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-[#146C43] shrink-0 mt-0.5" />
-                              ) : (
-                                <XCircle className="w-3.5 h-3.5 text-[#B42318] shrink-0 mt-0.5" />
-                              )}
-                              <div>
-                                <p className="font-mono text-[#0F1B2D]">{g.gate}</p>
-                                <p className="text-[#5B6472]">{g.detail}</p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+          {/* 5. COMMERCIAL SETTINGS & DIAGNOSTICS */}
+          {activeTab === 'commercial' && (
+            <CommercialSettingsDiagnosticsPanel
+              activation={activation}
+              affiliates={affiliates}
+              loadError={commercialLoadError}
+              loading={loadingData}
+              onRetry={() => loadTab('commercial')}
+              onKillSwitch={handleKillSwitch}
+              onToggleLinkEnabled={handleToggleManagedLink}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+            />
           )}
 
           {/* 6. COMMERCIAL REPORTS */}

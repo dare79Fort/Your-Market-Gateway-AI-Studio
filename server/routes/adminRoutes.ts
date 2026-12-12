@@ -914,27 +914,105 @@ export function createAdminRouter(db: Database.Database): Router {
     res.json({ ok: true, gateEvaluation: evaluateReferralLinkById(db, id) });
   });
 
-  // 8-Level Commercial Activation Matrix
+  // Commercial Settings & Diagnostics (preserves legacy /api/admin/activation contract + additive diagnostics)
   router.get('/api/admin/activation', requireRole('compliance', 'commercial'), (_req, res) => {
+    const controls = db.prepare('SELECT * FROM activation_controls ORDER BY scope_type, scope_key').all();
+    const brokers = db
+      .prepare('SELECT id, name, slug, admission_status, commercial_enabled, official_website FROM brokers ORDER BY name ASC')
+      .all() as any[];
+    const entities = db
+      .prepare(
+        `SELECT le.id, le.legal_name, b.name as broker_name, j.iso2, le.verification_status, le.commercial_enabled
+         FROM legal_entities le
+         JOIN brokers b ON b.id = le.broker_id
+         JOIN jurisdictions j ON j.id = le.jurisdiction_id
+         ORDER BY b.name ASC`
+      )
+      .all();
+    const jurisdictions = db
+      .prepare('SELECT id, name, iso2, research_status, forex_regulation, cfd_regulation, commercial_enabled FROM jurisdictions ORDER BY name ASC')
+      .all() as any[];
+    const products = db
+      .prepare('SELECT id, name, slug, commercial_enabled FROM financial_products ORDER BY name ASC')
+      .all() as any[];
+    const campaigns = db
+      .prepare('SELECT id, programme_name, agreement_status, compliance_status, campaign_enabled FROM affiliate_programmes ORDER BY id DESC')
+      .all();
+    const links = (
+      db
+        .prepare('SELECT id, referral_code, campaign_name, link_enabled, compliance_approved FROM referral_links ORDER BY id DESC')
+        .all() as any[]
+    ).map((l) => ({
+      ...l,
+      gateEvaluation: evaluateReferralLinkById(db, l.id),
+    }));
+
+    const restrictedJurisdictions = jurisdictions.filter((j) => j.research_status === 'restricted');
+    const eligibilityRestrictions = db
+      .prepare(
+        `SELECT bje.id, b.name as broker_name, b.slug as broker_slug,
+                j.name as jurisdiction_name, j.iso2,
+                bje.customer_category, bje.eligibility_status,
+                bje.leverage_cap, bje.explanation, bje.products_available_json
+         FROM broker_jurisdiction_eligibility bje
+         JOIN brokers b ON b.id = bje.broker_id
+         JOIN jurisdictions j ON j.id = bje.jurisdiction_id
+         WHERE bje.eligibility_status IN ('restricted', 'prohibited')
+         ORDER BY j.name ASC, b.name ASC`
+      )
+      .all();
+
+    const preservedExistingLinks = brokers
+      .filter((b) => /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(b.official_website || ''))
+      .map((b) => ({
+        broker_id: b.id,
+        broker_name: b.name,
+        broker_slug: b.slug,
+        official_website: b.official_website,
+      }));
+
+    const recentCommercialAudit = db
+      .prepare(
+        `SELECT id, actor_email, actor_role, action, target_type, target_id, details_json, created_at
+         FROM audit_logs
+         WHERE action IN (
+           'GLOBAL_COMMERCIAL_KILL_SWITCH',
+           'TOGGLE_COMMERCIAL_ACTIVATION',
+           'UPDATE_REFERRAL_LINK',
+           'CREATE_REFERRAL_LINK',
+           'UPDATE_AFFILIATE_PROGRAMME',
+           'UPSERT_BROKER_AFFILIATE_LINK',
+           'TOGGLE_BROKER_AFFILIATE_LINK',
+           'DELETE_BROKER_AFFILIATE_LINK',
+           'UPDATE_PARTNERSHIP_SIMPLE_STATUS'
+         )
+         ORDER BY id DESC
+         LIMIT 25`
+      )
+      .all();
+
+    const summary = {
+      activeManagedLinks: links.filter((l) => l.gateEvaluation?.allowed).length,
+      inactiveManagedLinks: links.filter((l) => !l.gateEvaluation?.allowed && l.gateEvaluation?.statusSummary === 'inactive').length,
+      restrictedManagedLinks: links.filter((l) => !l.gateEvaluation?.allowed && l.gateEvaluation?.statusSummary === 'restricted').length,
+      preservedDirectLinks: preservedExistingLinks.length,
+      restrictedJurisdictionsCount: restrictedJurisdictions.length,
+      eligibilityRestrictionsCount: eligibilityRestrictions.length,
+    };
+
     res.json({
-      controls: db.prepare('SELECT * FROM activation_controls ORDER BY scope_type, scope_key').all(),
-      brokers: db.prepare('SELECT id, name, slug, admission_status, commercial_enabled FROM brokers ORDER BY name ASC').all(),
-      entities: db
-        .prepare(
-          `SELECT le.id, le.legal_name, b.name as broker_name, j.iso2, le.verification_status, le.commercial_enabled
-           FROM legal_entities le
-           JOIN brokers b ON b.id = le.broker_id
-           JOIN jurisdictions j ON j.id = le.jurisdiction_id
-           ORDER BY b.name ASC`
-        )
-        .all(),
-      jurisdictions: db.prepare('SELECT id, name, iso2, research_status, commercial_enabled FROM jurisdictions ORDER BY name ASC').all(),
-      products: db.prepare('SELECT id, name, slug, commercial_enabled FROM financial_products ORDER BY name ASC').all(),
-      campaigns: db.prepare('SELECT id, programme_name, agreement_status, compliance_status, campaign_enabled FROM affiliate_programmes ORDER BY id DESC').all(),
-      links: (db.prepare('SELECT id, referral_code, campaign_name, link_enabled, compliance_approved FROM referral_links ORDER BY id DESC').all() as any[]).map((l) => ({
-        ...l,
-        gateEvaluation: evaluateReferralLinkById(db, l.id),
-      })),
+      controls,
+      brokers,
+      entities,
+      jurisdictions,
+      products,
+      campaigns,
+      links,
+      restrictedJurisdictions,
+      eligibilityRestrictions,
+      preservedExistingLinks,
+      recentCommercialAudit,
+      summary,
     });
   });
 

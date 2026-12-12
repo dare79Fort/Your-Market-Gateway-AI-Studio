@@ -69,53 +69,73 @@ export function MarketSessionsTool({
   return (
     <div className="space-y-6">
       {/* Live Clock & Display Timezone Selector */}
-      <div className="ymg-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <Clock className="w-5 h-5 text-[#C4A269] shrink-0 mt-0.5" />
-          <div>
-            <p className="text-xs font-semibold text-[#365B78]">
-              Live Global FX Clock &amp; Weekend Status
-            </p>
-            <p className="font-mono text-lg font-semibold text-[#101D30] mt-0.5 tabular-nums">
-              {snapshot.displayTimeFormatted}{' '}
-              <span className="text-xs font-normal text-[#5A6577]">
-                ({snapshot.utcTimeFormatted})
-              </span>
-            </p>
-            <p className="text-xs text-[#5A6577] mt-0.5">
-              {snapshot.isWeekend
-                ? 'Global spot FX market is currently in its weekend recess.'
-                : 'Global spot FX market is active.'}{' '}
-              <span className="font-semibold text-[#101D30]">{snapshot.weeklyMarketCountdown}</span>
-            </p>
+      <div className="ymg-card p-5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <Clock className="w-5 h-5 text-[#C4A269] shrink-0 mt-0.5" />
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs font-semibold text-[#365B78]">
+                  Live Global FX Clock &amp; Weekend Status
+                </p>
+                <span
+                  className={`px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide rounded border ${
+                    snapshot.isWeekend
+                      ? 'bg-[#F8F7F3] text-[#5A6577] border-[#D8D2C6]'
+                      : 'bg-[#ECFDF3] text-[#146C43] border-[#ABEFC6]'
+                  }`}
+                >
+                  {snapshot.isWeekend ? 'Weekend Recess — Closed' : 'Market Active'}
+                </span>
+              </div>
+              <p className="font-mono text-lg font-semibold text-[#101D30] mt-0.5 tabular-nums">
+                {snapshot.displayDateFormatted} · {snapshot.displayTimeFormatted}{' '}
+                <span className="text-xs font-normal text-[#5A6577]">
+                  ({snapshot.utcDateFormatted} · {snapshot.utcTimeFormatted})
+                </span>
+              </p>
+              <p className="text-xs text-[#5A6577] mt-0.5">
+                {snapshot.isWeekend
+                  ? 'Global indicative spot FX market is currently in its weekend recess.'
+                  : 'Global indicative spot FX market is active.'}{' '}
+                <span className="font-semibold text-[#101D30]">{snapshot.weeklyMarketCountdown}</span>{' '}
+                <span className="text-[#5A6577]">
+                  ({snapshot.isWeekend ? 'Reopens' : 'Closes'}: {snapshot.nextGlobalTransitionDisplayFormatted})
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Globe className="w-4 h-4 text-[#365B78]" />
+            <label htmlFor="ms-tz" className="text-xs font-semibold text-[#101D30] whitespace-nowrap">
+              Display Timezone:
+            </label>
+            <ContextualHelpTip
+              label="Display Timezone & DST"
+              text="Translates all four global sessions, the 24-hour timeline, and dynamic Daylight Saving Time (DST) overlap durations into your chosen reference clock — including half-hour zones like IST (UTC+5:30)."
+            />
+            <select
+              id="ms-tz"
+              value={selectedTz}
+              onChange={(e) => setSelectedTz(e.target.value)}
+              className="bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-xs text-[#101D30] focus:border-[#365B78]"
+            >
+              {DISPLAY_TIMEZONE_OPTIONS.map((tz) => (
+                <option key={tz.value} value={tz.value}>
+                  {tz.value === 'LOCAL' ? `Browser Local (${browserTz})` : tz.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <Globe className="w-4 h-4 text-[#365B78]" />
-          <label htmlFor="ms-tz" className="text-xs font-semibold text-[#101D30] whitespace-nowrap">
-            Display Timezone:
-          </label>
-          <ContextualHelpTip
-            label="Display Timezone & DST"
-            text="Translates all four global sessions, the 24-hour timeline, and dynamic Daylight Saving Time (DST) overlap durations into your chosen reference clock — including half-hour zones like IST (UTC+5:30)."
-          />
-          <select
-            id="ms-tz"
-            value={selectedTz}
-            onChange={(e) => setSelectedTz(e.target.value)}
-            className="bg-[#FCFBF9] border border-[#D8D2C6] rounded-lg px-3 py-2 text-xs text-[#101D30] focus:border-[#365B78]"
-          >
-            {DISPLAY_TIMEZONE_OPTIONS.map((tz) => (
-              <option key={tz.value} value={tz.value}>
-                {tz.value === 'LOCAL' ? `Browser Local (${browserTz})` : tz.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <p className="text-[11px] text-[#5A6577] border-t border-[#EFECE5] pt-2.5 leading-relaxed">
+          {snapshot.globalBoundaryNote}
+        </p>
       </div>
 
-      {/* 4 Financial Centre Cards with Live Countdowns */}
+      {/* 4 Financial Centre Cards with Local Day, Date, Time & Live Countdowns */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {snapshot.sessions.map((s) => (
           <div
@@ -133,22 +153,30 @@ export function MarketSessionsTool({
                     : 'bg-[#F8F7F3] text-[#5A6577] border-[#E2DDD3]'
                 }`}
               >
-                {s.isOpen ? 'Open' : 'Closed'}
+                {s.isOpen ? 'Open' : snapshot.isWeekend ? 'Closed (Weekend)' : 'Closed'}
               </span>
             </div>
             <p className="text-xs text-[#5A6577]">{s.financialCentre}</p>
             <div className="pt-2 border-t border-[#EFECE5] space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-[#5A6577]">Local Time</span>
-                <span className="font-mono font-semibold text-[#101D30]">{s.localTimeFormatted}</span>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#5A6577]">Local Day &amp; Date</span>
+                <span className="font-mono font-medium text-[#101D30] text-right">
+                  {s.localDateFormatted}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#5A6577]">In Display TZ</span>
-                <span className="font-mono text-[#101D30]">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#5A6577]">Local Time</span>
+                <span className="font-mono font-semibold text-[#101D30] tabular-nums">
+                  {s.localTimeFormatted}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#5A6577]">Scheduled ({effectiveTz === 'UTC' ? 'UTC' : 'Display TZ'})</span>
+                <span className="font-mono text-[#101D30] tabular-nums">
                   {s.openDisplayTime} – {s.closeDisplayTime}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-[#5A6577]">Status</span>
                 <span className={`font-mono font-medium ${s.isOpen ? 'text-[#146C43]' : 'text-[#365B78]'}`}>
                   {s.countdownLabel}
@@ -163,20 +191,50 @@ export function MarketSessionsTool({
       </div>
 
       {/* 24-Hour Interactive Timeline in Chosen Display Timezone */}
-      <div className="ymg-card p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="ymg-card p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-serif text-lg font-semibold text-[#101D30]">
-              24-Hour Session Timeline ({effectiveTz})
+              24-Hour Indicative Session Timeline ({effectiveTz})
             </h2>
             <p className="text-xs text-[#5A6577] mt-0.5">
-              Sessions dynamically adjust for local Daylight Saving Time (DST) across Sydney, Tokyo, London, and New York.
+              Indicative regional session hours adjust dynamically for local Daylight Saving Time (DST) across Sydney, Tokyo, London, and New York.
             </p>
           </div>
-          <span className="text-xs font-mono text-[#9A5B13] font-semibold">
-            Gold line = Current Time ({snapshot.displayTimeFormatted.split(' ')[0]})
+          <span
+            className={`text-xs font-mono font-semibold ${
+              snapshot.isWeekend ? 'text-[#5A6577]' : 'text-[#9A5B13]'
+            }`}
+          >
+            {snapshot.isWeekend
+              ? `Dashed line = Current Time (${snapshot.displayTimeFormatted.split(' ')[0]} · Market Closed)`
+              : `Gold line = Current Time (${snapshot.displayTimeFormatted.split(' ')[0]})`}
           </span>
         </div>
+
+        {/* Clear 3-State Visual Legend */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-[#5A6577] border-y border-[#EFECE5] py-2.5">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-3.5 h-2.5 rounded-xs bg-[#101D30]" />
+            Active Trading Session
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-3.5 h-2.5 rounded-xs bg-[#365B78]/45 border border-[#365B78]/40" />
+            Scheduled Weekday Hours (Closed Now)
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block w-3.5 h-2.5 rounded-xs bg-[#EAE6DD] border border-dashed border-[#A8A092]" />
+            Indicative Schedule — Inactive (Global Weekend Recess)
+          </span>
+        </div>
+
+        {snapshot.isWeekend && (
+          <div className="rounded-lg border border-[#D8D2C6] bg-[#F8F7F3] px-3.5 py-2.5 text-xs text-[#4A5568]">
+            <strong className="text-[#101D30]">Global Weekend Recess:</strong> All four regional FX
+            sessions are currently closed. Muted dashed bars below show indicative weekday schedules
+            for educational reference only; the current-time marker does not indicate active trading.
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <div className="min-w-[600px] space-y-3.5">
@@ -190,26 +248,53 @@ export function MarketSessionsTool({
             <div className="relative space-y-3">
               {snapshot.sessions.map((s) => {
                 const segs = getSegmentsForBar(s.openDisplayHour, s.closeDisplayHour);
+                const barClass = snapshot.isWeekend
+                  ? 'bg-[#EAE6DD]/80 border border-dashed border-[#A8A092]'
+                  : s.isOpen
+                  ? 'bg-[#101D30]'
+                  : 'bg-[#365B78]/45 border border-[#365B78]/35';
+
                 return (
                   <div key={s.id} className="flex items-center gap-3">
-                    <div className="w-28 shrink-0 text-xs font-semibold text-[#101D30]">
-                      {s.name.replace(' Session', '')}
+                    <div className="w-28 shrink-0 text-xs font-semibold text-[#101D30] flex items-center gap-1.5">
+                      <span>{s.name.replace(' Session', '')}</span>
+                      {s.isOpen && (
+                        <span
+                          className="inline-block w-1.5 h-1.5 rounded-full bg-[#146C43]"
+                          title="Currently active"
+                        />
+                      )}
                     </div>
                     <div className="relative flex-1 h-8 bg-[#F8F7F3] border border-[#E2DDD3] rounded-md overflow-hidden">
                       {segs.map((seg, idx) => (
                         <div
                           key={idx}
-                          className={`absolute top-1 bottom-1 rounded-xs transition-colors ${
-                            s.isOpen ? 'bg-[#101D30]' : 'bg-[#365B78]/65'
-                          }`}
+                          data-session-bar-state={
+                            snapshot.isWeekend ? 'weekend-inactive' : s.isOpen ? 'active' : 'weekday-closed'
+                          }
+                          className={`absolute top-1 bottom-1 rounded-xs transition-colors ${barClass}`}
                           style={{ left: `${seg.leftPct}%`, width: `${seg.widthPct}%` }}
-                          title={`${s.name}: ${s.openDisplayTime}–${s.closeDisplayTime} (${effectiveTz})`}
+                          title={
+                            snapshot.isWeekend
+                              ? `${s.name} (Closed — Global Weekend Recess): Indicative weekday hours ${s.openDisplayTime}–${s.closeDisplayTime} (${effectiveTz})`
+                              : `${s.name} (${s.isOpen ? 'Active' : 'Closed'}): ${s.openDisplayTime}–${s.closeDisplayTime} (${effectiveTz})`
+                          }
                         />
                       ))}
                       {/* Current time vertical marker */}
                       <div
-                        className="absolute top-0 bottom-0 w-0.5 bg-[#C4A269] z-10"
+                        data-time-marker-state={snapshot.isWeekend ? 'weekend-closed' : 'active-week'}
+                        className={
+                          snapshot.isWeekend
+                            ? 'absolute top-0 bottom-0 border-l-2 border-dashed border-[#8A8375] z-10'
+                            : 'absolute top-0 bottom-0 w-0.5 bg-[#C4A269] z-10'
+                        }
                         style={{ left: `${nowMarkerPct}%` }}
+                        title={
+                          snapshot.isWeekend
+                            ? `Current time (${snapshot.displayTimeFormatted}) — Global FX market closed for weekend recess`
+                            : `Current time (${snapshot.displayTimeFormatted})`
+                        }
                       />
                     </div>
                   </div>
@@ -222,37 +307,63 @@ export function MarketSessionsTool({
 
       {/* Dynamic DST-Aware Overlap Windows */}
       <div className="ymg-card p-6 space-y-4">
-        <div>
-          <h2 className="font-serif text-lg font-semibold text-[#101D30]">
-            High-Liquidity Session Overlaps (Dynamic DST Calculation)
-          </h2>
-          <p className="text-xs text-[#5A6577] mt-0.5">
-            Overlap durations automatically reflect asymmetric spring/autumn DST transition dates between Europe, North America, and Australia.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-serif text-lg font-semibold text-[#101D30]">
+              High-Liquidity Session Overlaps (Dynamic DST Calculation)
+            </h2>
+            <p className="text-xs text-[#5A6577] mt-0.5">
+              {snapshot.isWeekend
+                ? 'All liquidity overlaps are inactive during the global weekend recess. Indicative weekday schedules are preserved below for educational reference.'
+                : 'Overlap durations automatically reflect asymmetric spring/autumn DST transition dates between Europe, North America, and Australia.'}
+            </p>
+          </div>
+          {snapshot.isWeekend && (
+            <span className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide rounded border bg-[#F8F7F3] text-[#5A6577] border-[#D8D2C6]">
+              All Overlaps Inactive (Weekend)
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {snapshot.overlapWindows.map((w) => (
             <div
               key={w.id}
+              data-overlap-state={
+                snapshot.isWeekend ? 'weekend-inactive' : w.isActive ? 'active' : 'scheduled'
+              }
               className={`border rounded-xl p-4 space-y-1.5 ${
-                w.isActive
+                snapshot.isWeekend
+                  ? 'bg-[#F8F7F3] border-[#E2DDD3] opacity-85'
+                  : w.isActive
                   ? 'bg-[#FDF8EE] border-[#C4A269]'
                   : 'bg-[#FCFBF9] border-[#E2DDD3]'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[#101D30]">{w.label}</p>
-                {w.isActive && (
+                {snapshot.isWeekend ? (
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-[#5A6577]">
+                    Inactive (Weekend)
+                  </span>
+                ) : w.isActive ? (
                   <span className="text-[10px] font-semibold uppercase tracking-wide text-[#9A5B13]">
                     Active Now
                   </span>
+                ) : (
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-[#5A6577]">
+                    Scheduled
+                  </span>
                 )}
               </div>
-              <p className="font-mono text-sm font-semibold text-[#365B78]">
+              <p
+                className={`font-mono text-sm font-semibold ${
+                  snapshot.isWeekend ? 'text-[#5A6577]' : 'text-[#365B78]'
+                }`}
+              >
                 {w.startDisplayTime} – {w.endDisplayTime}{' '}
                 <span className="text-xs font-normal text-[#5A6577]">
-                  ({w.durationHours}h)
+                  ({w.durationHours}h indicative)
                 </span>
               </p>
               <p className="text-[11px] text-[#5A6577] leading-snug">{w.description}</p>

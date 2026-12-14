@@ -2,6 +2,7 @@
 // Lifecycle state-machine validation, transparent prioritisation, sensitive-data guard,
 // intelligent application preparation packages, and broker-specific enquiry emails.
 
+import { CORPORATE_INFO } from '../corporate.ts';
 import {
   ADDRESS_TYPE_LABELS,
   LIFECYCLE_STATES,
@@ -363,10 +364,15 @@ export function buildApplicationPackage(params: {
       ? individualProfile || corporateProfile
       : corporateProfile || individualProfile;
 
-  // Resolve separate saved addresses (Registered Office, Correspondence, Courier)
+  // Resolve separate saved addresses (Registered Office, Correspondence, Courier).
+  // Preserve every owner-entered value; for corporate profiles, fall back to the
+  // centralised authorised correspondence address only when correspondence_address is blank.
+  // Never substitute the PO Box correspondence address into registered_address.
   const savedAddresses = {
     registered: (activeProfile?.registered_address || '').trim(),
-    correspondence: (activeProfile?.correspondence_address || '').trim(),
+    correspondence:
+      (activeProfile?.correspondence_address || '').trim() ||
+      (effectiveProfileType === 'corporate' ? CORPORATE_INFO.correspondenceAddress.singleLine : ''),
     courier: (activeProfile?.courier_address || '').trim(),
   };
 
@@ -521,7 +527,11 @@ export function buildApplicationPackage(params: {
     activeProfile?.legal_entity_name,
     effectiveProfileType === 'individual' ? 'Full legal name' : 'Topquest Limited'
   );
-  const regNo = valOrFlag(activeProfile?.company_registration_number, 'UK Companies House number');
+  const regNo = valOrFlag(
+    activeProfile?.company_registration_number ||
+      (effectiveProfileType === 'corporate' ? CORPORATE_INFO.companyRegistrationNumber : ''),
+    'UK Companies House number'
+  );
   const country = valOrFlag(activeProfile?.country_of_incorporation_or_residence, 'United Kingdom');
   const chosenAddr = valOrFlag(selectedAddressValue, selectedAddressLabel);
   const repName = valOrFlag(
@@ -599,7 +609,13 @@ export function buildApplicationPackage(params: {
     },
     {
       fieldName: 'business_address',
-      label: selectedAddressLabel,
+      label:
+        !rawChosenAddress &&
+        resolvedAddressType === 'registered' &&
+        selectedAddressValue === savedAddresses.correspondence &&
+        Boolean(savedAddresses.correspondence)
+          ? 'Correspondence Address (Registered Office Not Yet Entered)'
+          : selectedAddressLabel,
       fieldType: 'textarea',
       required: true,
       suggestedValue: chosenAddr.value,

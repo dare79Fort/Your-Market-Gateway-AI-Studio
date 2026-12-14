@@ -7,6 +7,7 @@ import { BrokerLogo } from './BrokerLogo';
 import { YmgLogo, YmgLogoMark } from './YmgLogo';
 import { TOOL_CATALOG, getToolBySlug } from '../../shared/tools/catalog';
 import { searchToolGuides } from '../../shared/tools/guides';
+import { CORPORATE_INFO } from '../../shared/corporate';
 
 interface SearchResults {
   query: string;
@@ -424,7 +425,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="max-w-[1280px] mx-auto px-6 py-7 text-xs leading-relaxed text-[#CBD5E1]">
             <p className="font-semibold text-[#E5CFA3] tracking-wide mb-1.5">Important Risk & Independence Notice</p>
             <p>
-              Your Market Gateway (yourmarketgateway.com), operated by Topquest Limited (United Kingdom), is an independent financial markets information, broker research, comparison, and trader education platform. We are not a financial broker, investment manager, financial adviser, or trading execution venue. Trading leveraged products such as foreign exchange (forex) and Contracts for Difference (CFDs) involves a high risk of rapid capital loss and may not be suitable for all investors. Regulatory protections, leverage ceilings, product availability, and compensation schemes depend strictly on the specific broker legal entity and your jurisdiction of residence.
+              {CORPORATE_INFO.platformName} ({CORPORATE_INFO.websiteDomain}), operated by {CORPORATE_INFO.operatorShortCitation}, is an independent financial markets information, broker research, comparison, and trader education platform. We are not a financial broker, investment manager, financial adviser, or trading execution venue. Trading leveraged products such as foreign exchange (forex) and Contracts for Difference (CFDs) involves a high risk of rapid capital loss and may not be suitable for all investors. Regulatory protections, leverage ceilings, product availability, and compensation schemes depend strictly on the specific broker legal entity and your jurisdiction of residence.
             </p>
           </div>
         </div>
@@ -481,7 +482,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="max-w-[1280px] mx-auto px-6 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#94A3B8]">
             <div className="flex items-center gap-3">
               <YmgLogoMark size="sm" variant="dark" />
-              <p>© {new Date().getFullYear()} Topquest Limited (United Kingdom). Operating Your Market Gateway (yourmarketgateway.com).</p>
+              <p>
+                © {new Date().getFullYear()} {CORPORATE_INFO.legalOperator} (Company No. {CORPORATE_INFO.companyRegistrationNumber}, {CORPORATE_INFO.registrationJurisdiction}). Operating {CORPORATE_INFO.platformName} ({CORPORATE_INFO.websiteDomain}).
+              </p>
             </div>
             <p>Commercial partnerships do not influence our independent broker research or comparisons.</p>
           </div>

@@ -1,8 +1,9 @@
 import type { YmgAsyncDb } from './db.ts';
 import { isSafeHttpUrl } from './crypto.ts';
+import { CORPORATE_INFO } from '../shared/corporate.ts';
 
 export const DEFAULT_AFFILIATE_DISCLOSURE =
-  'Affiliate disclosure: Your Market Gateway may earn a referral fee if you open an account via an enabled partner link. Commercial relationships do not influence our independent research, regulatory assessments, or broker rankings.';
+  `Affiliate disclosure: ${CORPORATE_INFO.platformName} (operated by ${CORPORATE_INFO.operatorShortCitation}) may earn a referral fee if you open an account via an enabled partner link. Commercial relationships do not influence our independent research, regulatory assessments, or broker rankings.`;
 
 export const DEFAULT_RISK_WARNING =
   'Trading leveraged financial instruments (including forex and CFDs) carries a high risk of losing money rapidly. Ensure you understand how these products work and whether you can afford to take the high risk of losing your money.';

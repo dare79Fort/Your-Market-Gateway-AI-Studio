@@ -22,6 +22,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { apiGet, apiSend, asArray } from '../../lib/api';
+import { CORPORATE_INFO } from '../../../shared/corporate';
 import {
   ADDRESS_TYPES,
   ADDRESS_TYPE_LABELS,
@@ -1667,6 +1668,32 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
 
                   {isEditing ? (
                     <form onSubmit={handleSaveProfile} className="space-y-2.5">
+                      {p.profile_type === 'corporate' && (
+                        <div className="bg-[#F8F7F3] border border-[#E6E2DA] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#5B6472]">
+                            Verified defaults available: Company No.{' '}
+                            <strong className="font-mono text-[#0F1B2D]">{CORPORATE_INFO.companyRegistrationNumber}</strong>{' '}
+                            · Correspondence: <strong className="text-[#0F1B2D]">{CORPORATE_INFO.correspondenceAddress.singleLine}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProfileDraft((prev) => ({
+                                ...prev,
+                                company_registration_number:
+                                  (prev.company_registration_number || '').trim() ||
+                                  CORPORATE_INFO.companyRegistrationNumber,
+                                correspondence_address:
+                                  (prev.correspondence_address || '').trim() ||
+                                  CORPORATE_INFO.correspondenceAddress.singleLine,
+                              }))
+                            }
+                            className="border border-[#365B78] text-[#365B78] hover:bg-[#365B78] hover:text-white px-2.5 py-1 text-[10px] font-mono uppercase cursor-pointer"
+                          >
+                            Fill Blank Corporate Defaults
+                          </button>
+                        </div>
+                      )}
                       {(
                         [
                           ['legal_entity_name', p.profile_type === 'corporate' ? 'Registered Company Name' : 'Full Legal Name'],
@@ -1685,6 +1712,13 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                           <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-0.5">{lbl}</label>
                           <input
                             value={profileDraft[k] || ''}
+                            placeholder={
+                              p.profile_type === 'corporate' && k === 'company_registration_number'
+                                ? CORPORATE_INFO.companyRegistrationNumber
+                                : p.profile_type === 'corporate' && k === 'correspondence_address'
+                                  ? CORPORATE_INFO.correspondenceAddress.singleLine
+                                  : undefined
+                            }
                             onChange={(e) => setProfileDraft({ ...profileDraft, [k]: e.target.value })}
                             className="w-full border border-[#D7D2C8] px-2.5 py-1.5"
                           />
@@ -1737,7 +1771,13 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                       {p.profile_type === 'corporate' && (
                         <div>
                           <dt className="font-mono text-[10px] uppercase text-[#5B6472]">Registration No.</dt>
-                          <dd className="text-[#0F1B2D] font-mono">{p.company_registration_number || 'Owner input required'}</dd>
+                          <dd className="text-[#0F1B2D] font-mono">
+                            {p.company_registration_number || (
+                              <span className="text-[#5B6472]">
+                                {CORPORATE_INFO.companyRegistrationNumber} (central default — save in Edit Profile)
+                              </span>
+                            )}
+                          </dd>
                         </div>
                       )}
                       <div>
@@ -1754,12 +1794,18 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                         </dt>
                         <dd className="text-[#0F1B2D]">{p.registered_address || 'Owner input required'}</dd>
                       </div>
-                      {p.correspondence_address && (
+                      {(p.correspondence_address || p.profile_type === 'corporate') && (
                         <div className="sm:col-span-2">
                           <dt className="font-mono text-[10px] uppercase text-[#5B6472]">
                             Correspondence Address {p.default_address_type === 'correspondence' ? '(Default)' : ''}
                           </dt>
-                          <dd className="text-[#0F1B2D]">{p.correspondence_address}</dd>
+                          <dd className="text-[#0F1B2D]">
+                            {p.correspondence_address || (
+                              <span className="text-[#5B6472]">
+                                {CORPORATE_INFO.correspondenceAddress.singleLine} (central default — save in Edit Profile)
+                              </span>
+                            )}
+                          </dd>
                         </div>
                       )}
                       {p.courier_address && (
@@ -1772,7 +1818,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                       )}
                       <div className="sm:col-span-2">
                         <dt className="font-mono text-[10px] uppercase text-[#5B6472]">Primary Website</dt>
-                        <dd className="text-[#0F1B2D]">{p.primary_website || 'https://yourmarketgateway.com'}</dd>
+                        <dd className="text-[#0F1B2D]">{p.primary_website || CORPORATE_INFO.websiteUrl}</dd>
                       </div>
                       <div className="sm:col-span-2">
                         <dt className="font-mono text-[10px] uppercase text-[#5B6472]">Intended Promotional Activities</dt>

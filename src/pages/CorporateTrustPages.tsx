@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Scale, ShieldCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ExternalLink, ShieldCheck } from 'lucide-react';
 import { apiSend, YMG_IMAGES } from '../lib/api';
 import { usePageMeta, useYmg } from '../context/YmgContext';
 import { EditorialImage } from '../components/EditorialImage';
+import { CORPORATE_INFO } from '../../shared/corporate';
 
 export function AboutPage() {
   usePageMeta(
     'About Your Market Gateway',
-    'Independent international financial broker discovery, jurisdiction-aware comparison, and trader education operated by Topquest Limited, United Kingdom.'
+    `Independent international financial broker discovery, jurisdiction-aware comparison, and trader education operated by ${CORPORATE_INFO.operatorShortCitation}.`
   );
 
   return (
@@ -59,36 +60,58 @@ export function AboutPage() {
             </p>
             <dl className="divide-y divide-[#EFECE5] text-sm">
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5A6577]">Platform Name</dt>
-                <dd className="text-[#101D30] font-medium text-right">Your Market Gateway (YMG)</dd>
+                <dt className="text-[#5A6577] shrink-0">Platform Name</dt>
+                <dd className="text-[#101D30] font-medium text-right">{CORPORATE_INFO.platformDisplayName}</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5A6577]">Intended Domain</dt>
-                <dd className="text-[#101D30] font-mono text-xs text-right">yourmarketgateway.com</dd>
+                <dt className="text-[#5A6577] shrink-0">Website</dt>
+                <dd className="text-[#101D30] font-mono text-xs text-right">
+                  <a
+                    href={CORPORATE_INFO.websiteUrl}
+                    className="text-[#365B78] hover:text-[#101D30] hover:underline"
+                  >
+                    {CORPORATE_INFO.websiteDomain}
+                  </a>
+                </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5A6577]">Legal Operator</dt>
-                <dd className="text-[#101D30] font-medium text-right">Topquest Limited</dd>
+                <dt className="text-[#5A6577] shrink-0">Legal Operator</dt>
+                <dd className="text-[#101D30] font-medium text-right">{CORPORATE_INFO.legalOperator}</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5A6577]">Incorporation</dt>
-                <dd className="text-[#101D30] text-right">United Kingdom</dd>
+                <dt className="text-[#5A6577] shrink-0">Incorporation</dt>
+                <dd className="text-[#101D30] text-right">{CORPORATE_INFO.incorporationDisplay}</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5A6577]">Company Registration</dt>
-                <dd className="text-[#9A5B13] text-xs text-right">Pending verified entry prior to public launch</dd>
+                <dt className="text-[#5A6577] shrink-0">Company Registration</dt>
+                <dd className="text-[#101D30] font-mono text-xs font-semibold text-right">
+                  {CORPORATE_INFO.companyRegistrationNumber}
+                </dd>
               </div>
-              <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#5A6577]">Registered Office</dt>
-                <dd className="text-[#9A5B13] text-xs text-right">Pending verified entry prior to public launch</dd>
+              <div className="py-2.5 flex justify-between gap-4 items-start">
+                <dt className="text-[#5A6577] shrink-0">Correspondence Address</dt>
+                <dd className="text-[#101D30] text-xs leading-relaxed text-right">
+                  {CORPORATE_INFO.correspondenceAddress.singleLine}
+                </dd>
               </div>
             </dl>
-            <div className="pt-2 flex flex-col gap-2 text-sm">
+            <div className="pt-2 flex flex-col gap-2 text-sm border-t border-[#EFECE5]">
+              <a
+                href={CORPORATE_INFO.companiesHouseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1.5 transition-colors"
+              >
+                Verify Official Companies House Record <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <Link to="/legal/corporate" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors">
+                Corporate &amp; Statutory Legal Information <ArrowRight className="w-4 h-4" />
+              </Link>
               <Link to="/methodology" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors">
-                Read Research & Admission Methodology <ArrowRight className="w-4 h-4" />
+                Read Research &amp; Admission Methodology <ArrowRight className="w-4 h-4" />
               </Link>
               <Link to="/legal/affiliate-disclosure" className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1 transition-colors">
-                Commercial & Affiliate Independence Policy <ArrowRight className="w-4 h-4" />
+                Commercial &amp; Affiliate Independence Policy <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
           </div>
@@ -198,7 +221,7 @@ interface LegalDocContent {
   eyebrow: string;
   title: string;
   summary: string;
-  requiresLegalReview: boolean;
+  showStatutoryCorporateCard?: boolean;
   sections: Array<{ heading: string; paragraphs: string[] }>;
 }
 
@@ -208,7 +231,6 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     title: 'Risk Disclosure & Non-Advice Statement',
     summary:
       'Trading leveraged financial instruments, foreign exchange, CFDs, options, futures, and digital assets carries a high level of risk and may not be suitable for all investors.',
-    requiresLegalReview: true,
     sections: [
       {
         heading: '1. High Risk of Leveraged Products',
@@ -220,7 +242,7 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
       {
         heading: '2. Information Only — No Financial Advice',
         paragraphs: [
-          'Your Market Gateway (operated by Topquest Limited, United Kingdom) publishes independent research, regulatory reference data, comparison matrices, and educational guides for general informational purposes only.',
+          `${CORPORATE_INFO.platformName} (${CORPORATE_INFO.websiteDomain}), operated by ${CORPORATE_INFO.operatorFullCitation}, publishes independent research, regulatory reference data, comparison matrices, and educational guides for general informational purposes only.`,
           'Nothing on this website constitutes personal investment advice, portfolio management, a financial promotion inviting you to engage in investment activity, or a recommendation to use a specific broker or financial instrument.',
         ],
       },
@@ -238,12 +260,11 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     title: 'Affiliate & Commercial Independence Disclosure',
     summary:
       'How Your Market Gateway separates independent broker research from commercial affiliate partnerships.',
-    requiresLegalReview: true,
     sections: [
       {
         heading: '1. Commercial Partnerships & Compensation',
         paragraphs: [
-          'Your Market Gateway may earn a referral fee or affiliate commission if you choose to visit or open an account with a broker through an enabled partner link on this website. Commercial partnerships do not influence our independent broker research, regulatory verification, or comparison results.',
+          `${CORPORATE_INFO.platformName} (${CORPORATE_INFO.websiteDomain}), operated by ${CORPORATE_INFO.operatorShortCitation}, may earn a referral fee or affiliate commission if you choose to visit or open an account with a broker through an enabled partner link on this website. Commercial partnerships do not influence our independent broker research, regulatory verification, or comparison results.`,
         ],
       },
       {
@@ -258,32 +279,38 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
           'Partner referral links are managed server-side and accompanied by clear affiliate disclosures and financial risk warnings. Where local financial promotion rules restrict or prohibit commercial broker referrals in your selected jurisdiction, commercial partner links are automatically suppressed.',
         ],
       },
+      {
+        heading: '4. Commercial Enquiries',
+        paragraphs: [
+          `Commercial and partnership enquiries regarding ${CORPORATE_INFO.platformName} may be submitted via our Contact page or sent in writing to ${CORPORATE_INFO.legalOperator}, ${CORPORATE_INFO.correspondenceAddress.singleLine}.`,
+        ],
+      },
     ],
   },
   privacy: {
     eyebrow: 'Data Protection Notice',
     title: 'Privacy Policy',
     summary:
-      'How Topquest Limited handles personal data submitted via contact enquiries and ensures privacy-conscious operation.',
-    requiresLegalReview: true,
+      `How ${CORPORATE_INFO.legalOperator} handles personal data submitted via contact enquiries and ensures privacy-conscious operation.`,
     sections: [
       {
         heading: '1. Data Controller',
         paragraphs: [
-          'The intended data controller for Your Market Gateway (yourmarketgateway.com) is Topquest Limited, United Kingdom. Complete UK GDPR / Data Protection Act 2018 registration details and Data Protection contact information must be inserted prior to public launch.',
+          `The data controller for ${CORPORATE_INFO.platformName} (${CORPORATE_INFO.websiteDomain}) is ${CORPORATE_INFO.operatorFullCitation}.`,
+          `Written privacy and UK GDPR / Data Protection Act 2018 correspondence may be addressed to our public correspondence address: ${CORPORATE_INFO.legalOperator}, ${CORPORATE_INFO.correspondenceAddress.singleLine} (distinct from our statutory registered office disclosed on the Corporate & Legal Information page), or submitted electronically through our Contact Us page.`,
         ],
       },
       {
         heading: '2. Minimal Data Collection',
         paragraphs: [
-          'Browsing public broker comparisons, regulatory profiles, and educational guides does not require creating an account or submitting personal data. Country selection is chosen manually by the visitor in-browser without hidden geolocation profiling.',
+          'Browsing public broker comparisons, regulatory profiles, trading calculators, and educational guides does not require creating an account or submitting personal data. Country selection may be adjusted manually by the visitor in-browser without hidden behavioural profiling.',
           'If you submit a message through our Contact page, we store your name, email address, subject, optional country code, and message solely to review and respond to your enquiry.',
         ],
       },
       {
         heading: '3. Privacy-Conscious Referral Analytics',
         paragraphs: [
-          'When commercial referral redirects are enabled in the future, aggregate click counts are recorded by broker, jurisdiction, and product without storing visitor IP addresses, personal identifiers, or third-party ad-tracking cookies.',
+          'When managed commercial referral redirects are used, aggregate click counts are recorded by broker, jurisdiction, and product without storing visitor IP addresses, personal identifiers, or third-party ad-tracking cookies.',
         ],
       },
     ],
@@ -293,18 +320,17 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     title: 'Cookie Policy',
     summary:
       'Your Market Gateway operates without third-party advertising trackers or unauthorised cross-site marketing cookies.',
-    requiresLegalReview: true,
     sections: [
       {
         heading: '1. Essential Operation Only',
         paragraphs: [
-          'In its current pre-launch state, Your Market Gateway does not load third-party advertising pixels, behavioural remarketing scripts, or social media tracking cookies. Administrative session credentials are held strictly in active memory rather than persistent browser storage.',
+          `${CORPORATE_INFO.platformName} (${CORPORATE_INFO.legalOperator}, Company No. ${CORPORATE_INFO.companyRegistrationNumber}) does not load third-party advertising pixels, behavioural remarketing scripts, or social media tracking cookies. Administrative session credentials are held strictly in active browser memory rather than persistent tracking cookies.`,
         ],
       },
       {
-        heading: '2. Future Consent Controls',
+        heading: '2. Local Preferences & Future Consent Controls',
         paragraphs: [
-          'Before any optional analytics or commercial attribution cookies are activated for UK, EEA, or international visitors, a compliant granular consent management mechanism will be deployed and reviewed by qualified counsel.',
+          'Selected calculator preferences (such as preferred display timezone or comparison list) remain strictly local to your browser. Before any optional third-party analytics or marketing attribution cookies are introduced for UK, EEA, or international visitors, a granular consent mechanism will be provided.',
         ],
       },
     ],
@@ -314,24 +340,29 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     title: 'Terms of Use',
     summary:
       'Conditions governing access to Your Market Gateway research, comparison tools, and educational content.',
-    requiresLegalReview: true,
     sections: [
       {
-        heading: '1. Informational Purpose & No Warranty',
+        heading: '1. Operator & Scope',
+        paragraphs: [
+          `These Terms of Use govern your access to ${CORPORATE_INFO.platformName} (${CORPORATE_INFO.websiteUrl}), operated by ${CORPORATE_INFO.operatorFullCitation}. Written correspondence may be directed to ${CORPORATE_INFO.correspondenceAddress.singleLine}; full statutory disclosures are published on our Corporate & Legal Information page.`,
+        ],
+      },
+      {
+        heading: '2. Informational Purpose & No Warranty',
         paragraphs: [
           'While Your Market Gateway maintains an evidence-backed database linked to official regulatory registers, broker fees, margin requirements, platform availability, and regulatory permissions change over time. All information is provided on an "as is" informational basis without warranty of completeness or suitability for any personal financial decision.',
         ],
       },
       {
-        heading: '2. External Websites',
+        heading: '3. External Websites',
         paragraphs: [
-          'Links to official regulatory registers and broker websites lead to third-party domains outside the control of Topquest Limited. Always verify domain authenticity before entering credentials or transferring funds.',
+          `Links to official regulatory registers and broker websites lead to third-party domains outside the control of ${CORPORATE_INFO.legalOperator}. Always verify domain authenticity before entering credentials or transferring funds.`,
         ],
       },
       {
-        heading: '3. Governing Law',
+        heading: '4. Governing Law',
         paragraphs: [
-          'These draft Terms of Use are intended to be governed by the laws of England and Wales, subject to mandatory consumer protection provisions in the visitor’s country of residence and final legal sign-off by Topquest Limited.',
+          'These Terms of Use are governed by and construed in accordance with the laws of England and Wales, subject to any mandatory consumer protection provisions applicable in your country of residence.',
         ],
       },
     ],
@@ -340,19 +371,26 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     eyebrow: 'Legal & Regulatory Information',
     title: 'Corporate & Legal Information',
     summary:
-      'Operator details, non-regulated publisher status, and intellectual property notice for Your Market Gateway.',
-    requiresLegalReview: true,
+      'Statutory corporate identification, public correspondence details, and non-regulated publisher notice for Your Market Gateway.',
+    showStatutoryCorporateCard: true,
     sections: [
       {
-        heading: '1. Operator Identification',
+        heading: '1. Operator Identification & Address Distinction',
         paragraphs: [
-          'Website: Your Market Gateway (intended domain: yourmarketgateway.com). Legal Operator: Topquest Limited, United Kingdom. Company registration number, registered office address, and official legal contact email are intentionally left as pending verification fields for Topquest Limited to populate prior to commercial publication.',
+          `${CORPORATE_INFO.platformDisplayName} (${CORPORATE_INFO.websiteUrl}) is owned and operated by ${CORPORATE_INFO.operatorFullCitation}, incorporated on ${CORPORATE_INFO.incorporatedOn}.`,
+          `In accordance with UK company disclosure requirements, the statutory registered office recorded at Companies House (${CORPORATE_INFO.registeredOfficeAddress.singleLine}) is disclosed above solely as the company’s statutory registered office. For general, editorial, privacy, and business postal correspondence, please use our authorised public correspondence address: ${CORPORATE_INFO.correspondenceAddress.singleLine}.`,
         ],
       },
       {
         heading: '2. Non-Regulated Publisher Status',
         paragraphs: [
-          'Topquest Limited operates Your Market Gateway solely as an independent financial information, research, and education publisher. It is not authorised or regulated to provide investment advice, brokerage execution, asset management, or payment services.',
+          `${CORPORATE_INFO.legalOperator} operates ${CORPORATE_INFO.platformName} solely as an independent financial information, research, and education publisher. It is not authorised or regulated to provide investment advice, brokerage execution, asset management, or payment services.`,
+        ],
+      },
+      {
+        heading: '3. Intellectual Property & Enquiries',
+        paragraphs: [
+          `All original research structures, editorial guides, calculator interfaces, and brand assets published on ${CORPORATE_INFO.websiteDomain} are the intellectual property of ${CORPORATE_INFO.legalOperator} unless attributed to official regulatory registers or third-party trademark holders. Electronic enquiries may be submitted via the Contact Us page.`,
         ],
       },
     ],
@@ -376,12 +414,79 @@ export function LegalDocumentPage({ docType }: { docType: LegalDocSlug }) {
         <p className="mt-3 text-base text-[#334155] leading-relaxed">{doc.summary}</p>
       </div>
 
-      {doc.requiresLegalReview && (
-        <div className="mt-6 bg-[#FDF8EE] border border-[#E7D4B0] rounded-xl p-4 flex items-start gap-3 text-xs text-[#7A470E]">
-          <Scale className="w-4 h-4 shrink-0 mt-0.5" />
-          <p>
-            <strong className="font-semibold">Pre-Launch Legal Draft Notice:</strong> This document is a structured institutional draft prepared for Your Market Gateway (Topquest Limited, UK). Qualified legal and financial-promotions compliance review is required prior to live production launch or commercial referral activation.
-          </p>
+      {doc.showStatutoryCorporateCard && (
+        <div className="mt-8 ymg-card border-t-2 border-t-[#C4A269] p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#365B78]">
+              Statutory &amp; Public Corporate Details
+            </p>
+            <a
+              href={CORPORATE_INFO.companiesHouseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-medium text-[#365B78] hover:text-[#101D30] hover:underline inline-flex items-center gap-1"
+            >
+              Official Companies House Record <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm pt-2 border-t border-[#EFECE5]">
+            <div>
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">Platform Name</dt>
+              <dd className="text-[#101D30] font-medium mt-0.5">{CORPORATE_INFO.platformDisplayName}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">Website</dt>
+              <dd className="text-[#101D30] font-mono text-xs mt-0.5">
+                <a href={CORPORATE_INFO.websiteUrl} className="text-[#365B78] hover:underline">
+                  {CORPORATE_INFO.websiteUrl}
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">Legal Operator</dt>
+              <dd className="text-[#101D30] font-medium mt-0.5">
+                {CORPORATE_INFO.legalOperator} ({CORPORATE_INFO.companyType})
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">Company Registration Number</dt>
+              <dd className="text-[#101D30] font-mono font-semibold mt-0.5">
+                {CORPORATE_INFO.companyRegistrationNumber}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">Registration Jurisdiction</dt>
+              <dd className="text-[#101D30] mt-0.5">{CORPORATE_INFO.incorporationDisplay}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">Incorporated</dt>
+              <dd className="text-[#101D30] mt-0.5">{CORPORATE_INFO.incorporatedOn}</dd>
+            </div>
+            <div className="sm:col-span-1 pt-2 border-t border-[#EFECE5]">
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">
+                Public Correspondence Address
+              </dt>
+              <dd className="text-[#101D30] text-xs leading-relaxed mt-1">
+                {CORPORATE_INFO.correspondenceAddress.lines.map((line) => (
+                  <span key={line} className="block">
+                    {line}
+                  </span>
+                ))}
+              </dd>
+            </div>
+            <div className="sm:col-span-1 pt-2 border-t border-[#EFECE5]">
+              <dt className="text-xs font-mono uppercase text-[#5A6577]">
+                Statutory Registered Office (Companies House)
+              </dt>
+              <dd className="text-[#101D30] text-xs leading-relaxed mt-1">
+                {CORPORATE_INFO.registeredOfficeAddress.lines.map((line) => (
+                  <span key={line} className="block">
+                    {line}
+                  </span>
+                ))}
+              </dd>
+            </div>
+          </dl>
         </div>
       )}
 
@@ -586,12 +691,53 @@ export function ContactPage() {
         </div>
 
         <aside className="lg:col-span-5 space-y-6">
+          <div className="ymg-card border-t-2 border-t-[#C4A269] p-6 space-y-4">
+            <p className="text-xs font-mono uppercase tracking-wider text-[#365B78]">
+              Corporate Correspondence
+            </p>
+            <dl className="divide-y divide-[#EFECE5] text-sm">
+              <div className="py-2 flex justify-between gap-4">
+                <dt className="text-[#5A6577] shrink-0">Legal Operator</dt>
+                <dd className="text-[#101D30] font-medium text-right">{CORPORATE_INFO.legalOperator}</dd>
+              </div>
+              <div className="py-2 flex justify-between gap-4">
+                <dt className="text-[#5A6577] shrink-0">Company Registration</dt>
+                <dd className="text-[#101D30] font-mono text-xs font-semibold text-right">
+                  {CORPORATE_INFO.companyRegistrationNumber} ({CORPORATE_INFO.registrationJurisdiction})
+                </dd>
+              </div>
+              <div className="py-2.5">
+                <dt className="text-[#5A6577] mb-1">Correspondence Address</dt>
+                <dd className="text-[#101D30] text-xs leading-relaxed">
+                  {CORPORATE_INFO.correspondenceAddress.lines.map((line) => (
+                    <span key={line} className="block">
+                      {line}
+                    </span>
+                  ))}
+                </dd>
+              </div>
+            </dl>
+            <div className="pt-2 border-t border-[#EFECE5] flex flex-col gap-1.5 text-xs">
+              <a
+                href={CORPORATE_INFO.companiesHouseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#365B78] hover:text-[#101D30] font-medium hover:underline inline-flex items-center gap-1"
+              >
+                Official Companies House Record <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <Link to="/legal/corporate" className="text-[#5A6577] hover:text-[#101D30] hover:underline">
+                View statutory registered office &amp; legal disclosures
+              </Link>
+            </div>
+          </div>
+
           <div className="border-t-2 border-[#C4A269] pt-5">
             <p className="text-xs font-mono uppercase tracking-wider text-[#365B78] mb-2">
               Important Notice
             </p>
             <p className="text-sm text-[#334155] leading-relaxed">
-              Your Market Gateway is an independent research publisher operated by Topquest Limited (United Kingdom). We do not hold client funds, cannot access broker trading accounts, and cannot resolve withdrawal or account disputes on behalf of customers.
+              {CORPORATE_INFO.platformName} is an independent research publisher operated by {CORPORATE_INFO.operatorShortCitation}. We do not hold client funds, cannot access broker trading accounts, and cannot resolve withdrawal or account disputes on behalf of customers.
             </p>
             <p className="mt-3 text-sm text-[#334155] leading-relaxed">
               If you have a dispute with a regulated broker, contact the broker’s formal complaints department first, followed by the relevant financial ombudsman or regulatory authority listed in our{' '}

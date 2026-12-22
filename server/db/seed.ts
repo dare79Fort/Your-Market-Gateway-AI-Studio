@@ -7,6 +7,7 @@ import {
 } from './seedJurisdictions.ts';
 import { SEED_CORPORATE_GROUPS, SEED_BROKERS } from './seedBrokers.ts';
 import { seedPartnershipsIfEmpty } from './seedPartnerships.ts';
+import { seedIntegrationsIfEmpty } from './seedIntegrations.ts';
 import {
   SEED_CORPORATE_GROUPS_BATCH1,
   SEED_BROKERS_BATCH1,
@@ -566,4 +567,7 @@ export function seedDatabaseIfEmpty(db: Database.Database): void {
 
   // 11. Phase 4A Global Affiliate Intelligence & Partnership Management (additive, idempotent)
   seedPartnershipsIfEmpty(db);
+
+  // 12. Phase 4B.3 Universal Affiliate Integrations & Broker API Discovery (additive, idempotent)
+  seedIntegrationsIfEmpty(db);
 }

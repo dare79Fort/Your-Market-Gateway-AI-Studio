@@ -19,6 +19,7 @@ import {
   ensureBrokerQueuedForAffiliateResearchAsync,
   handlePartnershipAdminRequest,
 } from './partnershipApi.ts';
+import { handleIntegrationAdminRequest } from './integrationApi.ts';
 
 const NO_STORE = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, private',
@@ -1520,6 +1521,14 @@ export async function handleAdminRequest(
     if (denied) return denied;
     const contacts = await db.all('SELECT * FROM contact_submissions ORDER BY id DESC LIMIT 100');
     return adminJson({ contacts });
+  }
+
+  if (
+    pathname.startsWith('/api/admin/integrations') ||
+    pathname === '/api/admin/reports/unified'
+  ) {
+    const intRes = await handleIntegrationAdminRequest(request, url, db, env, admin);
+    if (intRes) return intRes;
   }
 
   return adminJson({ error: 'Admin endpoint not found.' }, 404);

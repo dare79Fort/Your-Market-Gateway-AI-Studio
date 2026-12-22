@@ -95,6 +95,19 @@ export const IMPACT_MINIMUM_PERMISSIONS: ImpactIntegrationStatus['requiredPermis
   },
 ];
 
+export const IMPACT_REPORTING_PERMISSIONS: ImpactIntegrationStatus['requiredPermissions'] = [
+  {
+    action: 'Sync Conversions & Commissions (Actions)',
+    endpoint: 'GET /Mediapartners/{AccountSID}/Actions?ActionDateStart=...&ActionDateEnd=...',
+    permission: 'Actions — Read (GET)',
+  },
+  {
+    action: 'List Scheduled / Standard Reports',
+    endpoint: 'GET /Mediapartners/{AccountSID}/Reports',
+    permission: 'Reports — Read (GET)',
+  },
+];
+
 export const IMPACT_VERIFIED_CAPABILITIES: string[] = [
   'Test API connectivity against Impact.com Media Partner REST API v16 (HTTP Basic Auth)',
   'Synchronise joined brand programmes via the active v16 Programs/Campaigns endpoint (GET /Mediapartners/{AccountSID}/Campaigns)',
@@ -159,7 +172,14 @@ async function impactFetchJson<T>(
   config: ImpactClientConfig,
   relativePath: string,
   options?: { method?: 'GET' | 'POST'; body?: Record<string, unknown> }
-): Promise<{ ok: boolean; status: number; data?: T; error?: string; rateLimitRemaining?: string | null }> {
+): Promise<{
+  ok: boolean;
+  status: number;
+  data?: T;
+  error?: string;
+  rateLimitRemaining?: string | null;
+  retryAfterSeconds?: number;
+}> {
   const sid = (config.accountSid || '').trim();
   const token = (config.authToken || '').trim();
   if (!SAFE_ID_REGEX.test(sid)) {
@@ -194,13 +214,16 @@ async function impactFetchJson<T>(
       response.headers.get('X-RateLimit-Remaining-hour') || response.headers.get('X-RateLimit-Remaining');
     if (!response.ok) {
       let errMsg = `Impact.com API responded with HTTP ${response.status}`;
+      let retryAfterSeconds: number | undefined;
       if (response.status === 401 || response.status === 403) {
         errMsg = `Impact.com API authorisation failed (HTTP ${response.status}). Verify IMPACT_ACCOUNT_SID, IMPACT_AUTH_TOKEN, and API permissions.`;
       } else if (response.status === 429) {
         const retryAfter = response.headers.get('Retry-After');
+        retryAfterSeconds =
+          retryAfter && Number.isFinite(Number(retryAfter)) ? Math.max(5, Math.min(Number(retryAfter), 3600)) : 60;
         errMsg = `Impact.com API rate limit reached (HTTP 429)${retryAfter ? ` — retry after ${retryAfter}s` : ''}.`;
       }
-      return { ok: false, status: response.status, error: errMsg, rateLimitRemaining };
+      return { ok: false, status: response.status, error: errMsg, rateLimitRemaining, retryAfterSeconds };
     }
     const data = (await response.json()) as T;
     return { ok: true, status: response.status, data, rateLimitRemaining };
@@ -491,3 +514,146 @@ export async function createImpactTrackingLink(
     },
   };
 }
+
+export interface ImpactActionSummary {
+  actionId: string;
+  campaignId: string;
+  campaignName: string;
+  actionTrackerName: string;
+  state: string;
+  eventDate: string;
+  payout: number;
+  currency: string;
+  matchedBrokerSlugHint: string;
+}
+
+const MOCK_IMPACT_ACTIONS: ImpactActionSummary[] = [
+  {
+    actionId: 'mock-impact-action-9001',
+    campaignId: 'mock-impact-pepperstone-21840',
+    campaignName: 'Pepperstone Global Affiliate Programme (Mock Sync)',
+    actionTrackerName: 'Qualified FTD',
+    state: 'PENDING',
+    eventDate: new Date().toISOString().slice(0, 10),
+    payout: 300,
+    currency: 'USD',
+    matchedBrokerSlugHint: 'pepperstone',
+  },
+];
+
+export async function fetchImpactActions(
+  config: ImpactClientConfig,
+  params?: { startDate?: string; endDate?: string; pageSize?: number }
+): Promise<{
+  ok: boolean;
+  mode: 'live' | 'mock' | 'not_connected';
+  httpStatus?: number;
+  retryAfterSeconds?: number;
+  actions: ImpactActionSummary[];
+  error?: string;
+}> {
+  if (!isImpactConfigured(config)) {
+    if (!config.allowMock) {
+      return {
+        ok: false,
+        mode: 'not_connected',
+        httpStatus: 503,
+        actions: [],
+        error: NOT_CONNECTED_ERROR,
+      };
+    }
+    return {
+      ok: true,
+      mode: 'mock',
+      httpStatus: 200,
+      actions: MOCK_IMPACT_ACTIONS,
+    };
+  }
+
+  const pageSize = Math.min(Math.max(Number(params?.pageSize || 100), 1), 500);
+  const qs = new URLSearchParams({ PageSize: String(pageSize) });
+  if (params?.startDate && /^\d{4}-\d{2}-\d{2}$/.test(params.startDate)) {
+    qs.set('ActionDateStart', `${params.startDate}T00:00:00Z`);
+  }
+  if (params?.endDate && /^\d{4}-\d{2}-\d{2}$/.test(params.endDate)) {
+    qs.set('ActionDateEnd', `${params.endDate}T23:59:59Z`);
+  }
+
+  const res = await impactFetchJson<{ Actions?: Array<Record<string, unknown>> }>(
+    config,
+    `/Actions?${qs.toString()}`
+  );
+  if (!res.ok) {
+    return {
+      ok: false,
+      mode: 'live',
+      httpStatus: res.status,
+      retryAfterSeconds: res.retryAfterSeconds,
+      actions: [],
+      error: res.error,
+    };
+  }
+
+  const rawList = Array.isArray(res.data?.Actions) ? res.data!.Actions! : [];
+  const actions: ImpactActionSummary[] = rawList.map((item) => {
+    const actionId = String(item.Id ?? item.ActionId ?? '');
+    const campaignId = String(item.CampaignId ?? '');
+    const campaignName = String(item.CampaignName ?? `Program ${campaignId}`);
+    const payoutNum = Number(item.Payout ?? item.IntendedPayout ?? 0);
+    return {
+      actionId,
+      campaignId,
+      campaignName,
+      actionTrackerName: String(item.ActionTrackerName ?? ''),
+      state: String(item.State ?? 'PENDING'),
+      eventDate: String(item.EventDate ?? item.CreationDate ?? '').slice(0, 10),
+      payout: Number.isFinite(payoutNum) ? payoutNum : 0,
+      currency: String(item.Currency ?? 'USD').toUpperCase(),
+      matchedBrokerSlugHint: campaignName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+    };
+  });
+
+  return { ok: true, mode: 'live', httpStatus: res.status, actions };
+}
+
+export async function fetchImpactReports(
+  config: ImpactClientConfig
+): Promise<{
+  ok: boolean;
+  mode: 'live' | 'mock' | 'not_connected';
+  reports: Array<{ id: string; name: string; description: string }>;
+  error?: string;
+}> {
+  if (!isImpactConfigured(config)) {
+    if (!config.allowMock) {
+      return { ok: false, mode: 'not_connected', reports: [], error: NOT_CONNECTED_ERROR };
+    }
+    return {
+      ok: true,
+      mode: 'mock',
+      reports: [
+        {
+          id: 'mp_performance_by_day',
+          name: 'Performance by Day (Mock)',
+          description: 'Daily clicks, actions, and payouts across approved Impact.com brands.',
+        },
+      ],
+    };
+  }
+
+  const res = await impactFetchJson<{ Reports?: Array<Record<string, unknown>> }>(config, '/Reports');
+  if (!res.ok) {
+    return { ok: false, mode: 'live', reports: [], error: res.error };
+  }
+  const raw = Array.isArray(res.data?.Reports) ? res.data!.Reports! : [];
+  return {
+    ok: true,
+    mode: 'live',
+    reports: raw.map((r) => ({
+      id: String(r.Id ?? ''),
+      name: String(r.Name ?? ''),
+      description: String(r.Description ?? ''),
+    })),
+  };
+}
+

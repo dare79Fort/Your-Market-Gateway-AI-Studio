@@ -25,8 +25,21 @@ export interface WorkerEnv {
   YMG_SESSION_SECRET?: string;
   IMPACT_ACCOUNT_SID?: string;
   IMPACT_AUTH_TOKEN?: string;
+  CELLXPERT_API_KEY?: string;
+  CELLXPERT_API_BASE_URL?: string;
+  HFM_AFFILIATE_API_KEY?: string;
+  HFM_AFFILIATE_API_BASE_URL?: string;
+  DIRECT_BROKER_API_KEY?: string;
+  NETWORK_API_KEY?: string;
+  SCHEDULED_FEED_API_KEY?: string;
+  YMG_WEBHOOK_SECRET?: string;
+  YMG_WEBHOOK_SECRET_CELLXPERT?: string;
+  YMG_WEBHOOK_SECRET_IMPACT?: string;
+  YMG_WEBHOOK_SECRET_XM?: string;
+  YMG_WEBHOOK_SECRET_BLACKBULL?: string;
   /** Strictly for automated/local testing only. Must NEVER be set in production. */
   YMG_ALLOW_MOCK_IMPACT?: string;
+  YMG_ALLOW_MOCK_INTEGRATIONS?: string;
 }
 
 export interface YmgRunResult {

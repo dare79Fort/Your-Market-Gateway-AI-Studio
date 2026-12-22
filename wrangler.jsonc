@@ -22,5 +22,10 @@
       "database_name": "your-market-gateway-db",
       "database_id": "7c45c40f-c069-4f1f-88d8-30d6390cfec4"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "0 */6 * * *"
+    ]
+  }
 }

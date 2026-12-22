@@ -7,6 +7,7 @@ import { initDatabase } from './server/db/schema.ts';
 import { seedDatabaseIfEmpty } from './server/db/seed.ts';
 import { createPublicRouter } from './server/routes/publicRoutes.ts';
 import { createAdminRouter } from './server/routes/adminRoutes.ts';
+import { createIntegrationRouter } from './server/routes/integrationRoutes.ts';
 
 export function createApp(customDbPath?: string): { app: express.Express; db: Database.Database } {
   const db = initDatabase(customDbPath);
@@ -14,7 +15,14 @@ export function createApp(customDbPath?: string): { app: express.Express; db: Da
 
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '2mb' }));
+  app.use(
+    express.json({
+      limit: '2mb',
+      verify: (req, _res, buf) => {
+        (req as any).rawBody = buf.toString('utf8');
+      },
+    })
+  );
 
   // Baseline security headers compatible with AI Studio iframe preview
   app.use((req, res, next) => {
@@ -42,6 +50,7 @@ export function createApp(customDbPath?: string): { app: express.Express; db: Da
 
   app.use(createPublicRouter(db));
   app.use(createAdminRouter(db));
+  app.use(createIntegrationRouter(db));
 
   return { app, db };
 }

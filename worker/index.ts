@@ -1,6 +1,11 @@
 import { createD1Adapter, type WorkerEnv } from './db.ts';
 import { handlePublicRequest } from './publicApi.ts';
 import { handleAdminRequest } from './adminApi.ts';
+import {
+  handleExternalApiRequest,
+  handleWebhookRequest,
+  handleWorkerScheduledSync,
+} from './integrationApi.ts';
 import { jsonResponse, withSecurityHeaders } from './http.ts';
 import { getWorkerReferenceFxRates } from './marketFeeds.ts';
 
@@ -52,7 +57,13 @@ export default {
 
       const db = createD1Adapter(env.DB);
       try {
-        if (pathname.startsWith('/api/admin')) {
+        if (pathname.startsWith('/api/external/v1')) {
+          const extRes = await handleExternalApiRequest(request, url, db, env);
+          if (extRes) return extRes;
+        } else if (pathname.startsWith('/api/integrations/webhooks/')) {
+          const whRes = await handleWebhookRequest(request, url, db, env);
+          if (whRes) return whRes;
+        } else if (pathname.startsWith('/api/admin')) {
           const adminRes = await handleAdminRequest(request, url, db, env);
           if (adminRes) {
             const headers = new Headers(adminRes.headers);
@@ -98,4 +109,26 @@ export default {
 
     return jsonResponse({ error: 'Static assets binding (ASSETS) is not configured.' }, 503);
   },
+
+  /**
+   * Cloudflare Workers Cron Trigger handler for scheduled affiliate reporting synchronisation.
+   * Free-tier friendly (runs every 6 hours per wrangler.jsonc; respects per-provider interval & backoff).
+   */
+  async scheduled(
+    _event: { scheduledTime?: number; cron?: string },
+    env: WorkerEnv,
+    ctx?: { waitUntil?: (promise: Promise<unknown>) => void }
+  ): Promise<void> {
+    if (!env.DB) return;
+    const db = createD1Adapter(env.DB);
+    const task = handleWorkerScheduledSync(db, env).catch((err) => {
+      console.error('Scheduled affiliate sync failed:', err);
+    });
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
+  },
 };
+

@@ -909,6 +909,208 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: 'phase4b3_automation_integrations',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS external_api_tokens (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          token_prefix TEXT NOT NULL,
+          token_hash TEXT NOT NULL UNIQUE,
+          scopes_json TEXT NOT NULL DEFAULT '["partnerships:read"]',
+          is_active INTEGER NOT NULL DEFAULT 1,
+          expires_at TEXT,
+          last_used_at TEXT,
+          created_by_email TEXT NOT NULL DEFAULT 'system',
+          revoked_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS external_api_idempotency (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          token_id INTEGER NOT NULL REFERENCES external_api_tokens(id) ON DELETE CASCADE,
+          idempotency_key TEXT NOT NULL,
+          method TEXT NOT NULL,
+          path TEXT NOT NULL,
+          request_hash TEXT NOT NULL,
+          response_status INTEGER NOT NULL,
+          response_body_json TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(token_id, idempotency_key, method, path)
+        );
+
+        CREATE TABLE IF NOT EXISTS broker_partnership_automation_ext (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          partnership_id INTEGER NOT NULL UNIQUE REFERENCES broker_partnerships(id) ON DELETE CASCADE,
+          submission_date TEXT,
+          application_reference TEXT NOT NULL DEFAULT '',
+          verification_status TEXT NOT NULL DEFAULT 'not_started'
+            CHECK (verification_status IN ('not_started','pending','id_verified','address_verified','fully_verified','rejected')),
+          partnership_approval_status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (partnership_approval_status IN ('pending','under_review','approved','rejected','suspended')),
+          broker_response_summary TEXT NOT NULL DEFAULT '',
+          outstanding_actions TEXT NOT NULL DEFAULT '',
+          contractual_requirements TEXT NOT NULL DEFAULT '',
+          manager_name TEXT NOT NULL DEFAULT '',
+          manager_email TEXT NOT NULL DEFAULT '',
+          manager_contact_notes TEXT NOT NULL DEFAULT '',
+          api_integration_notes TEXT NOT NULL DEFAULT '',
+          last_external_update_at TEXT,
+          last_external_actor TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS broker_api_discovery (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          broker_id INTEGER NOT NULL UNIQUE REFERENCES brokers(id) ON DELETE CASCADE,
+          affiliate_tech_provider TEXT NOT NULL DEFAULT '',
+          api_availability TEXT NOT NULL DEFAULT 'not_publicly_documented'
+            CHECK (api_availability IN (
+              'confirmed',
+              'potentially_available',
+              'awaiting_broker_confirmation',
+              'not_publicly_documented',
+              'confirmed_unavailable'
+            )),
+          api_docs_url TEXT NOT NULL DEFAULT '',
+          auth_method TEXT NOT NULL DEFAULT '',
+          available_api_operations TEXT NOT NULL DEFAULT '',
+          webhook_postback_availability TEXT NOT NULL DEFAULT '',
+          reporting_export_capabilities TEXT NOT NULL DEFAULT '',
+          credential_requirements TEXT NOT NULL DEFAULT '',
+          known_integration_costs TEXT NOT NULL DEFAULT '',
+          connection_status TEXT NOT NULL DEFAULT 'not_configured'
+            CHECK (connection_status IN ('not_configured','awaiting_confirmation','connected','error','disabled')),
+          last_verified_at TEXT,
+          supporting_evidence TEXT NOT NULL DEFAULT '',
+          outstanding_enquiries TEXT NOT NULL DEFAULT '',
+          trading_api_distinction_note TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS affiliate_provider_connections (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          provider_key TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL,
+          adapter_type TEXT NOT NULL
+            CHECK (adapter_type IN ('impact','cellxpert','direct_api','network_api','webhook','scheduled_feed','csv_import','email_derived')),
+          broker_id INTEGER REFERENCES brokers(id) ON DELETE SET NULL,
+          enabled INTEGER NOT NULL DEFAULT 0,
+          connection_status TEXT NOT NULL DEFAULT 'not_configured'
+            CHECK (connection_status IN ('not_configured','awaiting_confirmation','connected','error','disabled')),
+          schedule_enabled INTEGER NOT NULL DEFAULT 0,
+          schedule_interval_minutes INTEGER NOT NULL DEFAULT 360,
+          base_url TEXT NOT NULL DEFAULT '',
+          config_json TEXT NOT NULL DEFAULT '{}',
+          secret_env_vars_json TEXT NOT NULL DEFAULT '[]',
+          capabilities_json TEXT NOT NULL DEFAULT '[]',
+          outstanding_requirements TEXT NOT NULL DEFAULT '',
+          sync_cursor TEXT NOT NULL DEFAULT '',
+          last_synced_at TEXT,
+          last_success_at TEXT,
+          last_error TEXT NOT NULL DEFAULT '',
+          consecutive_failures INTEGER NOT NULL DEFAULT 0,
+          next_retry_at TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS affiliate_sync_runs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          provider_key TEXT NOT NULL,
+          trigger_type TEXT NOT NULL DEFAULT 'manual'
+            CHECK (trigger_type IN ('manual','scheduled','webhook','csv_import','email_import')),
+          status TEXT NOT NULL DEFAULT 'running'
+            CHECK (status IN ('running','success','partial','failed','skipped')),
+          mode TEXT NOT NULL DEFAULT 'live'
+            CHECK (mode IN ('live','mock','import','not_connected')),
+          records_fetched INTEGER NOT NULL DEFAULT 0,
+          records_upserted INTEGER NOT NULL DEFAULT 0,
+          duplicates_skipped INTEGER NOT NULL DEFAULT 0,
+          cursor_before TEXT NOT NULL DEFAULT '',
+          cursor_after TEXT NOT NULL DEFAULT '',
+          http_status INTEGER,
+          error_message TEXT NOT NULL DEFAULT '',
+          started_at TEXT NOT NULL DEFAULT (datetime('now')),
+          completed_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS affiliate_webhook_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          provider_key TEXT NOT NULL,
+          external_event_id TEXT NOT NULL,
+          event_type TEXT NOT NULL DEFAULT 'conversion',
+          signature_valid INTEGER NOT NULL DEFAULT 0,
+          payload_hash TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'processed'
+            CHECK (status IN ('processed','duplicate','rejected')),
+          error_message TEXT NOT NULL DEFAULT '',
+          received_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(provider_key, external_event_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS affiliate_performance_metrics (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          provider_key TEXT NOT NULL,
+          broker_id INTEGER NOT NULL REFERENCES brokers(id) ON DELETE CASCADE,
+          metric_date TEXT NOT NULL,
+          external_record_id TEXT NOT NULL,
+          source_type TEXT NOT NULL DEFAULT 'api'
+            CHECK (source_type IN ('api','webhook','csv','email','manual')),
+          is_simulated INTEGER NOT NULL DEFAULT 0,
+          reporting_currency TEXT NOT NULL DEFAULT 'USD',
+          clicks INTEGER,
+          registrations INTEGER,
+          qualified_conversions INTEGER,
+          ftd_count INTEGER,
+          trading_volume REAL,
+          cpa_commission REAL,
+          revshare_commission REAL,
+          pending_commission REAL,
+          approved_commission REAL,
+          paid_commission REAL,
+          notes TEXT NOT NULL DEFAULT '',
+          raw_reference TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(provider_key, external_record_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS affiliate_payout_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          provider_key TEXT NOT NULL,
+          broker_id INTEGER NOT NULL REFERENCES brokers(id) ON DELETE CASCADE,
+          external_payout_id TEXT NOT NULL,
+          payout_date TEXT NOT NULL,
+          reporting_currency TEXT NOT NULL DEFAULT 'USD',
+          amount REAL NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending'
+            CHECK (status IN ('pending','approved','paid','reversed')),
+          payment_method TEXT NOT NULL DEFAULT '',
+          reference_code TEXT NOT NULL DEFAULT '',
+          is_simulated INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(provider_key, external_payout_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_ext_tokens_hash ON external_api_tokens(token_hash, is_active);
+        CREATE INDEX IF NOT EXISTS idx_ext_idemp_lookup ON external_api_idempotency(token_id, idempotency_key);
+        CREATE INDEX IF NOT EXISTS idx_bpa_ext_partnership ON broker_partnership_automation_ext(partnership_id);
+        CREATE INDEX IF NOT EXISTS idx_bad_broker ON broker_api_discovery(broker_id, api_availability);
+        CREATE INDEX IF NOT EXISTS idx_apc_enabled ON affiliate_provider_connections(enabled, schedule_enabled);
+        CREATE INDEX IF NOT EXISTS idx_asr_provider ON affiliate_sync_runs(provider_key, started_at);
+        CREATE INDEX IF NOT EXISTS idx_awe_provider ON affiliate_webhook_events(provider_key, received_at);
+        CREATE INDEX IF NOT EXISTS idx_apm_lookup ON affiliate_performance_metrics(broker_id, metric_date, is_simulated);
+        CREATE INDEX IF NOT EXISTS idx_apm_date ON affiliate_performance_metrics(metric_date, reporting_currency);
+        CREATE INDEX IF NOT EXISTS idx_aph_lookup ON affiliate_payout_history(broker_id, payout_date, is_simulated);
+      `);
+    },
+  },
 ];
 
 export function initDatabase(customPath?: string): Database.Database {

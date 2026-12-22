@@ -13,6 +13,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Plug,
   Power,
   RefreshCw,
   TrendingUp,
@@ -23,6 +24,8 @@ import { apiGet, apiSend, asArray, statusColorClass } from '../lib/api';
 import { usePageMeta, useYmg, type AdminUserSession } from '../context/YmgContext';
 import { PartnershipManagementPanel } from '../components/admin/PartnershipManagementPanel';
 import { CommercialSettingsDiagnosticsPanel } from '../components/admin/CommercialSettingsDiagnosticsPanel';
+import { AffiliateIntegrationsPanel } from '../components/admin/AffiliateIntegrationsPanel';
+import { UnifiedCommercialReportsPanel } from '../components/admin/UnifiedCommercialReportsPanel';
 
 type AdminTab =
   | 'overview'
@@ -30,6 +33,7 @@ type AdminTab =
   | 'jurisdictions'
   | 'evidence'
   | 'partnerships'
+  | 'integrations'
   | 'commercial'
   | 'reports'
   | 'education'
@@ -563,6 +567,7 @@ export function AdminDashboardPage() {
     { id: 'jurisdictions', label: 'Jurisdictions', icon: Globe },
     { id: 'evidence', label: 'Evidence Queue', icon: FileCheck2 },
     { id: 'partnerships', label: 'Partnerships & Affiliates', icon: Briefcase, roles: ['super_admin', 'commercial', 'compliance', 'researcher'] },
+    { id: 'integrations', label: 'Affiliate Integrations', icon: Plug, roles: ['super_admin', 'commercial', 'compliance', 'researcher'] },
     { id: 'commercial', label: 'Commercial Settings & Diagnostics', icon: Power, roles: ['super_admin', 'compliance', 'commercial'] },
     { id: 'reports', label: 'Commercial Reports', icon: TrendingUp, roles: ['super_admin', 'compliance', 'commercial'] },
     { id: 'education', label: 'Education CMS', icon: BookOpen },
@@ -1357,6 +1362,15 @@ export function AdminDashboardPage() {
             </div>
           )}
 
+          {/* 4B. AFFILIATE INTEGRATIONS & EXTERNAL ASSISTANT API */}
+          {activeTab === 'integrations' && adminToken && (
+            <AffiliateIntegrationsPanel
+              adminToken={adminToken}
+              adminRole={adminUser.role}
+              onNotify={notify}
+            />
+          )}
+
           {/* 5. COMMERCIAL SETTINGS & DIAGNOSTICS */}
           {activeTab === 'commercial' && (
             <CommercialSettingsDiagnosticsPanel
@@ -1374,6 +1388,14 @@ export function AdminDashboardPage() {
           {/* 6. COMMERCIAL REPORTS */}
           {activeTab === 'reports' && reports && (
             <div className="space-y-6">
+              {adminToken && (
+                <UnifiedCommercialReportsPanel
+                  adminToken={adminToken}
+                  brokers={brokers}
+                  onNotify={notify}
+                />
+              )}
+
               <div className="bg-white border border-[#E6E2DA] p-6">
                 <h2 className="font-serif text-xl text-[#0F1B2D] mb-4">Privacy-Conscious Referral Click Summary</h2>
                 {reports.clickBreakdown.length === 0 ? (

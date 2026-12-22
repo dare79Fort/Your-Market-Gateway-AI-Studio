@@ -296,68 +296,72 @@ export function buildApplicationPackage(params: {
   const existingRecords = existingRelationships.filter((r) => r.is_existing_relationship === 1);
   const duplicateRegistrationBlocked = existingRecords.length > 0;
 
-  // Determine recommended applicant structure
-  let recommendedType: ApplicationPreparationPackage['recommendedApplicantType'] = 'corporate';
-  let alternativeType: ApplicationPreparationPackage['alternativeApplicantType'] = 'individual';
+  // Determine recommended applicant structure — Phase 4B.3 Individual-First Strategy:
+  // 1. Individual affiliate application where permitted;
+  // 2. Corporate application (Topquest Limited) where individual applications are unavailable or unsuitable;
+  // 3. Direct partnership enquiry where neither route is clearly accessible.
+  let recommendedType: ApplicationPreparationPackage['recommendedApplicantType'] = 'individual';
+  let alternativeType: ApplicationPreparationPackage['alternativeApplicantType'] = 'corporate';
   let reasoning = intel.preferred_applicant_reasoning || '';
+
+  const individualPermitted =
+    intel.individual_eligibility_status === 'confirmed_accepted' ||
+    intel.individual_eligibility_status === 'accepted_with_conditions';
+  const corporatePermitted =
+    intel.corporate_eligibility_status === 'confirmed_accepted' ||
+    intel.corporate_eligibility_status === 'accepted_with_conditions';
 
   if (duplicateRegistrationBlocked) {
     recommendedType = 'review_existing';
     alternativeType =
-      existingRecords.some((r) => r.applicant_type === 'individual') &&
-      (intel.corporate_eligibility_status === 'confirmed_accepted' || intel.corporate_eligibility_status === 'accepted_with_conditions')
+      existingRecords.some((r) => r.applicant_type === 'individual') && corporatePermitted
         ? 'corporate'
         : 'none';
     reasoning =
       reasoning ||
-      `An owner-supplied existing relationship already exists for ${brokerName}. Do not submit a duplicate registration until account status, sub-campaign support for yourmarketgateway.com, and corporate conversion/coexistence options are confirmed directly with the partner desk.`;
+      `An owner-supplied existing relationship already exists for ${brokerName}. Do not submit a duplicate registration until account status and sub-campaign support for yourmarketgateway.com are confirmed directly with the partner desk.`;
   } else if (intel.has_affiliate_programme === 'confirmed_unavailable') {
     recommendedType = 'not_applicable';
     alternativeType = 'none';
     reasoning =
       reasoning ||
       `${brokerName} does not currently offer an open public commercial affiliate programme suitable for UK publisher onboarding.`;
-  } else if (
-    intel.corporate_eligibility_status === 'confirmed_accepted' ||
-    intel.corporate_eligibility_status === 'accepted_with_conditions'
-  ) {
-    recommendedType = 'corporate';
-    alternativeType =
-      intel.individual_eligibility_status === 'confirmed_accepted' ||
-      intel.individual_eligibility_status === 'accepted_with_conditions'
-        ? 'individual'
-        : 'none';
+  } else if (individualPermitted) {
+    recommendedType = 'individual';
+    alternativeType = corporatePermitted ? 'corporate' : 'none';
     reasoning =
       reasoning ||
-      `Topquest Limited (UK-registered company) is the preferred applicant structure for new YMG partnerships where corporate onboarding is permitted.`;
-  } else if (
-    intel.individual_eligibility_status === 'confirmed_accepted' ||
-    intel.individual_eligibility_status === 'accepted_with_conditions'
-  ) {
+      `Individual affiliate application is recommended first where permitted by ${brokerName} to minimise onboarding friction, with Topquest Limited available as corporate fallback if required.`;
+  } else if (corporatePermitted) {
+    recommendedType = 'corporate';
+    alternativeType = 'none';
+    reasoning =
+      reasoning ||
+      `Individual registration is unavailable or restricted for ${brokerName}; proceed with corporate onboarding under Topquest Limited.`;
+  } else {
     recommendedType = 'individual';
     alternativeType = 'corporate';
     reasoning =
       reasoning ||
-      `Individual registration is documented while corporate terms require direct confirmation with ${brokerName}.`;
-  } else {
-    recommendedType = 'corporate';
-    alternativeType = 'individual';
-    reasoning =
-      reasoning ||
-      `Corporate registration under Topquest Limited is preferred pending direct confirmation of UK publisher eligibility from ${brokerName}.`;
+      `Neither individual nor corporate self-service eligibility is publicly confirmed for ${brokerName}. Start with a direct partnership enquiry requesting individual affiliate onboarding (with Topquest Limited available if corporate contracting is mandatory).`;
   }
 
-  // Respect explicit Corporate / Individual profile choice from the owner
+  // Respect explicit Corporate / Individual profile choice from the owner,
+  // then per-broker saved preference if set, then Phase 4B.3 individual-first recommendation.
   const effectiveProfileType: 'corporate' | 'individual' =
     selectedProfileType === 'individual'
       ? 'individual'
       : selectedProfileType === 'corporate'
         ? 'corporate'
-        : recommendedType === 'individual'
-          ? 'individual'
-          : recommendedType === 'review_existing' && existingRecords[0]?.applicant_type === 'individual'
+        : intel.preferred_applicant_type === 'corporate' && corporateProfile
+          ? 'corporate'
+          : intel.preferred_applicant_type === 'individual' && individualProfile
             ? 'individual'
-            : 'corporate';
+            : recommendedType === 'individual'
+              ? 'individual'
+              : recommendedType === 'review_existing' && existingRecords[0]?.applicant_type === 'individual'
+                ? 'individual'
+                : 'corporate';
 
   const activeProfile =
     effectiveProfileType === 'individual'

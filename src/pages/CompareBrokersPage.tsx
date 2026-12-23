@@ -15,6 +15,7 @@ import {
 import { useYmg, usePageMeta } from '../context/YmgContext';
 import { apiGet, asArray, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
+import { trackEvent } from '../lib/analytics';
 
 type CellKind = 'text' | 'mono' | 'boolean' | 'status' | 'list';
 
@@ -325,21 +326,43 @@ export function CompareBrokersPage() {
     apiGet<any>(
       `/api/public/compare?brokers=${encodeURIComponent(compareSlugs.join(','))}&country=${encodeURIComponent(selectedCountry)}`
     )
-      .then((res) =>
+      .then((res) => {
+        const list = asArray(res?.brokers);
         setComparison({
           ...(res || {}),
-          brokers: asArray(res?.brokers),
+          brokers: list,
           jurisdiction: res?.jurisdiction || null,
-        })
-      )
+        });
+        if (list.length > 0) {
+          trackEvent(
+            'broker_comparison',
+            {
+              broker_slugs: compareSlugs.slice(0, 4).join(','),
+              broker_count: list.length,
+              selected_jurisdiction: selectedCountry || 'UNSET',
+              comparison_action: 'view_comparison',
+              differences_only: onlyDifferences,
+            },
+            { dedupWindowMs: 2500 }
+          );
+        }
+      })
       .catch(() => setComparison({ brokers: [], jurisdiction: null }))
       .finally(() => setLoading(false));
   }, [compareSlugs, selectedCountry]);
 
   const handleAddBroker = () => {
     if (!addSlug || compareSlugs.includes(addSlug) || compareSlugs.length >= 4) return;
-    setCompareSlugs((prev) => [...prev, addSlug]);
+    const nextSlugs = [...compareSlugs, addSlug];
+    setCompareSlugs(nextSlugs);
     setAddSlug('');
+    trackEvent('broker_comparison', {
+      broker_slugs: nextSlugs.join(','),
+      broker_count: nextSlugs.length,
+      selected_jurisdiction: selectedCountry || 'UNSET',
+      comparison_action: 'add_broker',
+      differences_only: onlyDifferences,
+    });
   };
 
   const handleRemoveBroker = (slug: string) => {
@@ -348,7 +371,15 @@ export function CompareBrokersPage() {
 
   const handleReplaceBroker = (oldSlug: string, newSlug: string) => {
     if (!newSlug || compareSlugs.includes(newSlug)) return;
-    setCompareSlugs((prev) => prev.map((s) => (s === oldSlug ? newSlug : s)));
+    const nextSlugs = compareSlugs.map((s) => (s === oldSlug ? newSlug : s));
+    setCompareSlugs(nextSlugs);
+    trackEvent('broker_comparison', {
+      broker_slugs: nextSlugs.join(','),
+      broker_count: nextSlugs.length,
+      selected_jurisdiction: selectedCountry || 'UNSET',
+      comparison_action: 'replace_broker',
+      differences_only: onlyDifferences,
+    });
   };
 
   const toggleSection = (id: string) => {

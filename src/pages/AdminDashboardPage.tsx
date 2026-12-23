@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { BrokerLogo } from '../components/BrokerLogo';
 import {
   AlertOctagon,
+  BarChart3,
   BookOpen,
   Briefcase,
   Building2,
@@ -26,6 +27,7 @@ import { PartnershipManagementPanel } from '../components/admin/PartnershipManag
 import { CommercialSettingsDiagnosticsPanel } from '../components/admin/CommercialSettingsDiagnosticsPanel';
 import { AffiliateIntegrationsPanel } from '../components/admin/AffiliateIntegrationsPanel';
 import { UnifiedCommercialReportsPanel } from '../components/admin/UnifiedCommercialReportsPanel';
+import { WebsiteAnalyticsPanel } from '../components/admin/WebsiteAnalyticsPanel';
 
 type AdminTab =
   | 'overview'
@@ -36,6 +38,7 @@ type AdminTab =
   | 'integrations'
   | 'commercial'
   | 'reports'
+  | 'analytics'
   | 'education'
   | 'data'
   | 'governance';
@@ -570,6 +573,7 @@ export function AdminDashboardPage() {
     { id: 'integrations', label: 'Affiliate Integrations', icon: Plug, roles: ['super_admin', 'commercial', 'compliance', 'researcher'] },
     { id: 'commercial', label: 'Commercial Settings & Diagnostics', icon: Power, roles: ['super_admin', 'compliance', 'commercial'] },
     { id: 'reports', label: 'Commercial Reports', icon: TrendingUp, roles: ['super_admin', 'compliance', 'commercial'] },
+    { id: 'analytics', label: 'Website Analytics', icon: BarChart3, roles: ['super_admin', 'commercial', 'editor', 'researcher', 'compliance'] },
     { id: 'education', label: 'Education CMS', icon: BookOpen },
     { id: 'data', label: 'Import, Export & Backups', icon: Database },
     { id: 'governance', label: 'Users, Audit & Inbox', icon: Users, roles: ['super_admin', 'compliance', 'editor'] },
@@ -1381,6 +1385,14 @@ export function AdminDashboardPage() {
               onRetry={() => loadTab('commercial')}
               onKillSwitch={handleKillSwitch}
               onToggleLinkEnabled={handleToggleManagedLink}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+            />
+          )}
+
+          {/* 6B. WEBSITE ANALYTICS (GA4 & CAMPAIGN ATTRIBUTION) */}
+          {activeTab === 'analytics' && (
+            <WebsiteAnalyticsPanel
+              onNotify={notify}
               onNavigateTab={(tab) => setActiveTab(tab)}
             />
           )}

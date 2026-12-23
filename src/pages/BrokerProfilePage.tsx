@@ -10,6 +10,7 @@ import {
   statusColorClass,
 } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
+import { trackAffiliateLinkClick, trackEvent } from '../lib/analytics';
 
 export function BrokerProfilePage() {
   const { slug } = useParams<{ slug: string }>();
@@ -23,7 +24,18 @@ export function BrokerProfilePage() {
     setLoading(true);
     setError('');
     apiGet<any>(`/api/public/brokers/${encodeURIComponent(slug)}?country=${encodeURIComponent(selectedCountry)}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        if (res?.broker?.slug) {
+          trackEvent('broker_profile_view', {
+            broker_slug: res.broker.slug,
+            broker_name: res.broker.name,
+            admission_status: res.broker.admission_status || 'unknown',
+            selected_jurisdiction: selectedCountry || 'UNSET',
+            page_category: 'broker_profile',
+          });
+        }
+      })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [slug, selectedCountry]);
@@ -125,6 +137,16 @@ export function BrokerProfilePage() {
                 href={`/api/referrals/go/${encodeURIComponent(referral.referralCode)}`}
                 target="_blank"
                 rel="noopener noreferrer sponsored"
+                onClick={() =>
+                  trackAffiliateLinkClick({
+                    brokerSlug: broker.slug,
+                    brokerName: broker.name,
+                    destinationUrl: `/api/referrals/go/${encodeURIComponent(referral.referralCode)}`,
+                    isManagedReferral: true,
+                    linkPlacement: 'broker_profile_header_cta',
+                    selectedJurisdiction: selectedCountry,
+                  })
+                }
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#365B78] hover:bg-[#26435A] rounded-lg whitespace-nowrap transition-colors"
               >
                 <span>Visit Broker (Partner Link)</span>
@@ -135,6 +157,16 @@ export function BrokerProfilePage() {
                 href={broker.official_website}
                 target="_blank"
                 rel={/[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(broker.official_website || '') ? 'noopener noreferrer sponsored' : 'noopener noreferrer nofollow'}
+                onClick={() =>
+                  trackAffiliateLinkClick({
+                    brokerSlug: broker.slug,
+                    brokerName: broker.name,
+                    destinationUrl: broker.official_website || '',
+                    isManagedReferral: false,
+                    linkPlacement: 'broker_profile_header_cta',
+                    selectedJurisdiction: selectedCountry,
+                  })
+                }
                 className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg whitespace-nowrap transition-colors"
               >
                 <span>

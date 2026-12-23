@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,6 +14,7 @@ import { getToolGuideBySlug } from '../../../shared/tools/guides';
 import { usePageMeta } from '../../context/YmgContext';
 import { useStructuredData } from '../../components/tools/JsonLd';
 import { ToolGuideRenderer } from '../../components/tools/ToolGuideRenderer';
+import { trackEvent } from '../../lib/analytics';
 
 export function ToolGuidePage() {
   const { toolSlug } = useParams();
@@ -26,6 +27,15 @@ export function ToolGuidePage() {
       ? guide.seoDescription
       : "Explore step-by-step documentation, worked examples, and methodology for every calculator in the Your Market Gateway Traders' Toolkit."
   );
+
+  useEffect(() => {
+    if (!tool || !guide) return;
+    trackEvent('calculator_guide_view', {
+      calculator_slug: tool.slug,
+      calculator_category: tool.category,
+      guide_surface: 'dedicated_guide_page',
+    });
+  }, [tool?.slug]);
 
   const structuredData = useMemo(() => {
     if (!tool || !guide) return null;

@@ -4,6 +4,7 @@ import { Scale, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
 import { apiGet, asArray, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
+import { trackEvent } from '../lib/analytics';
 
 export function FindBrokerPage() {
   usePageMeta(
@@ -53,8 +54,21 @@ export function FindBrokerPage() {
     setLoading(true);
     apiGet<{ brokers?: any[]; selectedJurisdiction?: any }>(`/api/public/brokers?${params.toString()}`)
       .then((res) => {
-        setResults(asArray(res?.brokers));
+        const list = asArray(res?.brokers);
+        setResults(list);
         setJurisdictionInfo(res?.selectedJurisdiction || null);
+        trackEvent(
+          'broker_search',
+          {
+            search_surface: 'find_a_broker',
+            selected_jurisdiction: country || 'UNSET',
+            product_filter: product || 'all',
+            platform_filter: platform || 'all',
+            has_text_query: false,
+            results_count: list.length,
+          },
+          { dedupWindowMs: 2500 }
+        );
       })
       .catch(() => {
         setResults([]);

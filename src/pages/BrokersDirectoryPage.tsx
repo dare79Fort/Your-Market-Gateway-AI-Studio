@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Scale, SlidersHorizontal } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
@@ -10,6 +10,7 @@ import {
   statusColorClass,
 } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
+import { trackEvent } from '../lib/analytics';
 
 export function BrokersDirectoryPage() {
   usePageMeta(
@@ -27,6 +28,7 @@ export function BrokersDirectoryPage() {
   const [sort, setSort] = useState('relevance');
   const [brokers, setBrokers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const hasInteractedRef = useRef(false);
 
   useEffect(() => {
     setLoading(true);
@@ -45,10 +47,45 @@ export function BrokersDirectoryPage() {
     if (search.trim()) params.set('q', search.trim());
     params.set('sort', sort);
 
+    let active = true;
+    let trackTimer: number | null = null;
+
     apiGet<{ brokers?: any[] }>(`/api/public/brokers?${params.toString()}`)
-      .then((res) => setBrokers(asArray(res?.brokers)))
-      .catch(() => setBrokers([]))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (!active) return;
+        const list = asArray(res?.brokers);
+        setBrokers(list);
+        if (product || platform || admission || search.trim().length >= 2 || filterByCountry) {
+          hasInteractedRef.current = true;
+          trackTimer = window.setTimeout(() => {
+            if (!active) return;
+            trackEvent(
+              'broker_search',
+              {
+                search_surface: 'broker_directory',
+                selected_jurisdiction: selectedCountry || 'UNSET',
+                product_filter: product || 'all',
+                platform_filter: platform || 'all',
+                admission_filter: admission || 'all',
+                has_text_query: search.trim().length >= 2,
+                results_count: list.length,
+              },
+              { dedupWindowMs: 2500 }
+            );
+          }, 700);
+        }
+      })
+      .catch(() => {
+        if (active) setBrokers([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      if (trackTimer !== null) window.clearTimeout(trackTimer);
+    };
   }, [filterByCountry, selectedCountry, product, platform, admission, includeCandidates, search, sort]);
 
   return (

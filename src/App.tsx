@@ -8,6 +8,8 @@ import { YmgProvider } from './context/YmgContext';
 import { Layout } from './components/Layout';
 import { HomePage } from './pages/HomePage';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { AnalyticsTracker } from './components/AnalyticsTracker';
+import { ConsentManager } from './components/ConsentManager';
 
 // Route-level code splitting to keep initial landing bundle lean
 const BrokersDirectoryPage = lazy(() =>
@@ -122,6 +124,7 @@ export default function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <YmgProvider>
+          <AnalyticsTracker />
           <Layout>
             <Suspense fallback={<RouteLoadingFallback />}>
               <Routes>
@@ -162,6 +165,7 @@ export default function App() {
               </Routes>
             </Suspense>
           </Layout>
+          <ConsentManager />
         </YmgProvider>
       </BrowserRouter>
     </ErrorBoundary>

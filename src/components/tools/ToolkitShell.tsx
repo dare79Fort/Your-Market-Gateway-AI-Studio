@@ -6,6 +6,7 @@ import { getToolGuideBySlug, type GuideWorkedExample } from '../../../shared/too
 import { JURISDICTION_LEVERAGE_CAPS } from '../../../shared/tools/instruments';
 import { useYmg } from '../../context/YmgContext';
 import { ToolGuideDrawer } from './ToolGuideDrawer';
+import { trackEvent } from '../../lib/analytics';
 
 export function ToolkitShell({
   tool,
@@ -64,7 +65,14 @@ export function ToolkitShell({
               {guide && (
                 <button
                   type="button"
-                  onClick={() => setGuideOpen(true)}
+                  onClick={() => {
+                    setGuideOpen(true);
+                    trackEvent('calculator_guide_view', {
+                      calculator_slug: tool.slug,
+                      calculator_category: tool.category,
+                      guide_surface: 'in_tool_drawer',
+                    });
+                  }}
                   aria-haspopup="dialog"
                   aria-expanded={guideOpen}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#101D30] bg-[#FDF8EE] border border-[#C4A269] hover:bg-[#101D30] hover:text-white hover:border-[#101D30] rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-2xs"

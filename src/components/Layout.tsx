@@ -8,6 +8,7 @@ import { YmgLogo, YmgLogoMark } from './YmgLogo';
 import { TOOL_CATALOG, getToolBySlug } from '../../shared/tools/catalog';
 import { searchToolGuides } from '../../shared/tools/guides';
 import { CORPORATE_INFO } from '../../shared/corporate';
+import { openConsentPreferencesModal } from '../lib/consent';
 
 interface SearchResults {
   query: string;
@@ -474,6 +475,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <li><Link to="/legal/cookies" className="hover:text-white transition-colors">Cookie Policy</Link></li>
               <li><Link to="/legal/terms" className="hover:text-white transition-colors">Terms of Use</Link></li>
               <li><Link to="/legal/corporate" className="hover:text-white transition-colors">Corporate Legal Information</Link></li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openConsentPreferencesModal()}
+                  className="hover:text-white transition-colors text-left cursor-pointer"
+                >
+                  Cookie Preferences
+                </button>
+              </li>
             </ul>
           </div>
         </div>

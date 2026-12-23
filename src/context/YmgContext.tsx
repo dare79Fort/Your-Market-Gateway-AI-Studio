@@ -5,6 +5,7 @@ import {
   getBrowserTimezone,
   getInitialBrowserJurisdictionHint,
 } from '../lib/geoHint';
+import { trackEvent } from '../lib/analytics';
 
 export interface JurisdictionSummary {
   id: number;
@@ -82,7 +83,16 @@ export function YmgProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore storage errors in restricted browsing modes
     }
-    setSelectedCountryState(normalized);
+    setSelectedCountryState((previous) => {
+      if (previous !== normalized) {
+        trackEvent('jurisdiction_selected', {
+          selected_jurisdiction: normalized,
+          previous_jurisdiction: previous || 'UNSET',
+          selection_source: 'manual_selector',
+        });
+      }
+      return normalized;
+    });
   }, []);
 
   const retryDataLoad = useCallback(() => {

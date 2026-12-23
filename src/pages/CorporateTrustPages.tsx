@@ -5,6 +5,9 @@ import { apiSend, YMG_IMAGES } from '../lib/api';
 import { usePageMeta, useYmg } from '../context/YmgContext';
 import { EditorialImage } from '../components/EditorialImage';
 import { CORPORATE_INFO } from '../../shared/corporate';
+import { GA4_CONFIG } from '../../shared/analytics/config';
+import { trackEvent } from '../lib/analytics';
+import { openConsentPreferencesModal } from '../lib/consent';
 
 export function AboutPage() {
   usePageMeta(
@@ -291,7 +294,7 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     eyebrow: 'Data Protection Notice',
     title: 'Privacy Policy',
     summary:
-      `How ${CORPORATE_INFO.legalOperator} handles personal data submitted via contact enquiries and ensures privacy-conscious operation.`,
+      `How ${CORPORATE_INFO.legalOperator} handles personal data submitted via contact enquiries, optional consented website analytics, and privacy-conscious operation.`,
     sections: [
       {
         heading: '1. Data Controller',
@@ -301,16 +304,24 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
         ],
       },
       {
-        heading: '2. Minimal Data Collection',
+        heading: '2. Minimal Data Collection & Contact Enquiries',
         paragraphs: [
           'Browsing public broker comparisons, regulatory profiles, trading calculators, and educational guides does not require creating an account or submitting personal data. Country selection may be adjusted manually by the visitor in-browser without hidden behavioural profiling.',
-          'If you submit a message through our Contact page, we store your name, email address, subject, optional country code, and message solely to review and respond to your enquiry.',
+          'If you submit a message through our Contact page, we store your name, email address, subject, optional country code, and message solely to review and respond to your enquiry. Contact form contents and personal identifiers are never transmitted to Google Analytics.',
         ],
       },
       {
-        heading: '3. Privacy-Conscious Referral Analytics',
+        heading: '3. Optional Website Analytics (Google Analytics 4)',
         paragraphs: [
-          'When managed commercial referral redirects are used, aggregate click counts are recorded by broker, jurisdiction, and product without storing visitor IP addresses, personal identifiers, or third-party ad-tracking cookies.',
+          `Where you explicitly consent via our Cookie & Analytics Preferences controls, ${CORPORATE_INFO.platformName} loads Google Analytics 4 (Measurement ID ${GA4_CONFIG.measurementId}) on ${CORPORATE_INFO.websiteDomain} to measure aggregate visitor counts, traffic sources, marketing campaign parameters (UTM tags), page engagement, trading calculator usage, and outbound broker referral link clicks.`,
+          'Optional analytics remain completely disabled until you grant consent. Advertising personalisation, remarketing, and Google Signals are disabled. We do not send personal information, contact form submissions, calculator financial inputs (such as account balances or trade amounts), or administrative activity to Google Analytics.',
+          'You may reject or withdraw analytics consent at any time via Cookie Preferences in the website footer or on this page. Withdrawing consent immediately stops analytics collection and removes accessible Google Analytics cookies.',
+        ],
+      },
+      {
+        heading: '4. Infrastructure & Privacy-Conscious Referral Measurement',
+        paragraphs: [
+          'Cloudflare provides edge network delivery, security protection, and aggregate infrastructure traffic statistics without relying on third-party advertising trackers. When managed commercial referral redirects are used, aggregate outbound click counts are recorded by broker, jurisdiction, and product without storing visitor IP addresses or personal identifiers.',
         ],
       },
     ],
@@ -319,18 +330,26 @@ const LEGAL_DOCS: Record<LegalDocSlug, LegalDocContent> = {
     eyebrow: 'Browser Storage & Cookies',
     title: 'Cookie Policy',
     summary:
-      'Your Market Gateway operates without third-party advertising trackers or unauthorised cross-site marketing cookies.',
+      'How Your Market Gateway separates essential browser storage from optional consented Google Analytics 4 cookies, with zero advertising or remarketing trackers.',
     sections: [
       {
-        heading: '1. Essential Operation Only',
+        heading: '1. Strictly Necessary Storage (Always Active)',
         paragraphs: [
-          `${CORPORATE_INFO.platformName} (${CORPORATE_INFO.legalOperator}, Company No. ${CORPORATE_INFO.companyRegistrationNumber}) does not load third-party advertising pixels, behavioural remarketing scripts, or social media tracking cookies. Administrative session credentials are held strictly in active browser memory rather than persistent tracking cookies.`,
+          `${CORPORATE_INFO.platformName} (${CORPORATE_INFO.legalOperator}, Company No. ${CORPORATE_INFO.companyRegistrationNumber}) uses essential browser storage solely to keep core public features working: remembering your manual jurisdiction selection (session storage), calculator display preferences, broker comparison list, and your saved cookie consent choice (ymg_cookie_consent_v1).`,
+          'Administrative session credentials are held strictly in active browser memory rather than persistent cookies, and private administrative routes are completely excluded from analytics collection.',
         ],
       },
       {
-        heading: '2. Local Preferences & Future Consent Controls',
+        heading: '2. Optional Analytics Cookies (Google Analytics 4 — Off by Default)',
         paragraphs: [
-          'Selected calculator preferences (such as preferred display timezone or comparison list) remain strictly local to your browser. Before any optional third-party analytics or marketing attribution cookies are introduced for UK, EEA, or international visitors, a granular consent mechanism will be provided.',
+          `Only after you click "Accept Analytics" or enable Optional Website Analytics in Cookie Preferences will ${CORPORATE_INFO.websiteDomain} load Google Analytics 4 (${GA4_CONFIG.measurementId}) and set first-party analytics cookies (such as _ga and _ga_QRQD3J3HT0) to distinguish aggregate sessions and understand how visitors discover and use our research and calculators.`,
+          'No Google Analytics script requests, analytics cookies, or analytics events occur prior to consent. Advertising personalisation, remarketing, cross-site ad profiling, and Google Signals are disabled.',
+        ],
+      },
+      {
+        heading: '3. Managing or Withdrawing Consent at Any Time',
+        paragraphs: [
+          'You can change your mind at any time using the "Manage Cookie & Analytics Preferences" button below or the "Cookie Preferences" link in the website footer. Rejecting or withdrawing consent immediately disables Google Analytics collection in your browser and clears accessible Google Analytics cookies.',
         ],
       },
     ],
@@ -503,6 +522,26 @@ export function LegalDocumentPage({ docType }: { docType: LegalDocSlug }) {
         ))}
       </div>
 
+      {(docType === 'privacy' || docType === 'cookies') && (
+        <div className="mt-8 ymg-card border-t-2 border-t-[#C4A269] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-[#101D30]">
+              Review or Change Your Consent Preferences
+            </p>
+            <p className="text-xs text-[#475569]">
+              Optional Google Analytics 4 collection is off by default and can be enabled, rejected, or withdrawn at any time.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openConsentPreferencesModal()}
+            className="px-4 py-2 text-xs font-semibold text-white bg-[#101D30] hover:bg-[#365B78] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Manage Cookie &amp; Analytics Preferences
+          </button>
+        </div>
+      )}
+
       <div className="mt-12 pt-6 border-t border-[#E2DDD3] flex flex-wrap gap-6 text-xs font-mono text-[#5A6577]">
         <Link to="/legal/risk-disclosure" className="hover:text-[#365B78] transition-colors">Risk Disclosure</Link>
         <Link to="/legal/affiliate-disclosure" className="hover:text-[#365B78] transition-colors">Affiliate Disclosure</Link>
@@ -544,6 +583,11 @@ export function ContactPage() {
         message,
       });
       setSubmittedId(res.id);
+      trackEvent('contact_form_success', {
+        selected_jurisdiction: countryCode || selectedCountry || 'UNSET',
+        page_category: 'contact',
+        enquiry_recorded: true,
+      });
       setName('');
       setEmail('');
       setSubject('');

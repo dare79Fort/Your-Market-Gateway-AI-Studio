@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { usePageMeta } from '../context/YmgContext';
 import { apiGet, asArray } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
+import { trackEvent } from '../lib/analytics';
 
 export function ProductsIndexPage() {
   usePageMeta(
@@ -210,7 +211,18 @@ export function PlatformsPage() {
 
   useEffect(() => {
     apiGet<{ platforms?: any[] }>('/api/public/platforms')
-      .then((res) => setPlatforms(asArray(res?.platforms)))
+      .then((res) => {
+        const list = asArray(res?.platforms);
+        setPlatforms(list);
+        if (list.length > 0) {
+          trackEvent('platform_view', {
+            platform_slug: 'all_platforms',
+            platform_name: 'Trading Platforms Directory',
+            platform_type: 'directory',
+            interaction_type: 'directory_view',
+          });
+        }
+      })
       .catch(() => setPlatforms([]));
   }, []);
 
@@ -254,6 +266,14 @@ export function PlatformsPage() {
             <div className="pt-2">
               <Link
                 to={`/brokers`}
+                onClick={() =>
+                  trackEvent('platform_view', {
+                    platform_slug: pl.slug,
+                    platform_name: pl.name,
+                    platform_type: pl.platform_type || 'unknown',
+                    interaction_type: 'explore_platform_brokers',
+                  })
+                }
                 className="text-xs font-semibold text-[#365B78] hover:text-[#101D30] hover:underline transition-colors"
               >
                 Filter brokers supporting this platform →

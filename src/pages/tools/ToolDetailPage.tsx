@@ -1,10 +1,11 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, PlayCircle, X } from 'lucide-react';
 import { getToolBySlug } from '../../../shared/tools/catalog';
 import { getToolGuideBySlug, type GuideWorkedExample } from '../../../shared/tools/guides';
 import { ToolkitShell } from '../../components/tools/ToolkitShell';
-import { usePageMeta } from '../../context/YmgContext';
+import { usePageMeta, useYmg } from '../../context/YmgContext';
+import { trackEvent } from '../../lib/analytics';
 
 export interface AppliedToolExample {
   id: string;
@@ -52,11 +53,14 @@ function ToolChunkFallback() {
 export function ToolDetailPage() {
   const { toolSlug } = useParams<{ toolSlug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { selectedCountry } = useYmg();
   const tool = toolSlug ? getToolBySlug(toolSlug) : undefined;
   const guide = tool ? getToolGuideBySlug(tool.slug) : undefined;
 
   const [appliedExample, setAppliedExample] = useState<AppliedToolExample | null>(null);
   const [loadedBannerTitle, setLoadedBannerTitle] = useState<string | null>(null);
+  const interactionTimerRef = useRef<number | null>(null);
+  const calculatorUsedTrackedRef = useRef<string | null>(null);
 
   const queryExampleId = searchParams.get('example');
   const pendingQueryExample: GuideWorkedExample | null =
@@ -68,7 +72,29 @@ export function ToolDetailPage() {
   useEffect(() => {
     setAppliedExample(null);
     setLoadedBannerTitle(null);
+    calculatorUsedTrackedRef.current = null;
+    if (interactionTimerRef.current !== null) {
+      window.clearTimeout(interactionTimerRef.current);
+      interactionTimerRef.current = null;
+    }
   }, [toolSlug]);
+
+  useEffect(() => {
+    if (!tool) return;
+    trackEvent('calculator_view', {
+      calculator_slug: tool.slug,
+      calculator_category: tool.category,
+      selected_jurisdiction: selectedCountry || 'UNSET',
+    });
+  }, [tool?.slug]);
+
+  useEffect(() => {
+    return () => {
+      if (interactionTimerRef.current !== null) {
+        window.clearTimeout(interactionTimerRef.current);
+      }
+    };
+  }, []);
 
   usePageMeta(
     tool ? `${tool.title} — Trader's Toolkit` : "Tool Not Found — Trader's Toolkit",
@@ -77,6 +103,25 @@ export function ToolDetailPage() {
       : 'Explore the Your Market Gateway Trader’s Toolkit for independent trading calculators.'
   );
 
+  const handleCalculatorWorkbenchChange = () => {
+    if (!tool) return;
+    if (calculatorUsedTrackedRef.current === tool.slug) return;
+    if (interactionTimerRef.current !== null) {
+      window.clearTimeout(interactionTimerRef.current);
+    }
+    // Debounce to avoid tracking every keystroke; NEVER reads or transmits any numeric input values
+    interactionTimerRef.current = window.setTimeout(() => {
+      if (calculatorUsedTrackedRef.current === tool.slug) return;
+      calculatorUsedTrackedRef.current = tool.slug;
+      trackEvent('calculator_used', {
+        calculator_slug: tool.slug,
+        calculator_category: tool.category,
+        selected_jurisdiction: selectedCountry || 'UNSET',
+        interaction_type: 'input_calculation',
+      });
+    }, 1200);
+  };
+
   const handleApplyExample = (example: GuideWorkedExample) => {
     setAppliedExample((prev) => ({
       id: example.id,
@@ -84,6 +129,15 @@ export function ToolDetailPage() {
       payload: example.presetPayload,
     }));
     setLoadedBannerTitle(example.title);
+    if (tool) {
+      calculatorUsedTrackedRef.current = tool.slug;
+      trackEvent('calculator_used', {
+        calculator_slug: tool.slug,
+        calculator_category: tool.category,
+        selected_jurisdiction: selectedCountry || 'UNSET',
+        interaction_type: 'worked_example',
+      });
+    }
     if (searchParams.has('example')) {
       const next = new URLSearchParams(searchParams);
       next.delete('example');
@@ -203,7 +257,9 @@ export function ToolDetailPage() {
         </div>
       )}
 
-      <Suspense fallback={<ToolChunkFallback />}>{renderCalculator()}</Suspense>
+      <div onChange={handleCalculatorWorkbenchChange}>
+        <Suspense fallback={<ToolChunkFallback />}>{renderCalculator()}</Suspense>
+      </div>
     </ToolkitShell>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiGet, asArray, YMG_IMAGES } from '../lib/api';
 import { usePageMeta } from '../context/YmgContext';
+import { trackEvent } from '../lib/analytics';
 import { EditorialImage } from '../components/EditorialImage';
 
 interface ArticleSummary {
@@ -268,7 +269,17 @@ export function ArticleDetailPage() {
       article: ArticleDetail;
       related: Array<{ slug: string; title: string; category: string; reading_time_minutes: number }>;
     }>(`/api/public/education/${slug}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        if (res?.article?.slug) {
+          trackEvent('education_article_view', {
+            article_slug: res.article.slug,
+            content_category: res.article.category || 'education',
+            content_type: res.article.content_type || 'article',
+            reading_time_minutes: res.article.reading_time_minutes || 0,
+          });
+        }
+      })
       .catch((err) => setError(err.message));
   }, [slug]);
 

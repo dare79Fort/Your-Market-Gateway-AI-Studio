@@ -23,6 +23,7 @@ import {
   type StorageLike,
 } from '../src/lib/consent.ts';
 import {
+  browserGtagTransport,
   configureAnalyticsForTesting,
   disableAndCleanupAnalytics,
   setAnalyticsAdminSessionState,
@@ -531,4 +532,308 @@ test('4B4-7. Marketing UTM campaign URL builder, 6 channel presets & analytics s
   disableAndCleanupAnalytics();
   configureAnalyticsForTesting({ transport: null, envProvider: null });
   setConsentStorageForTesting(null);
+});
+
+interface FakeScriptNode {
+  tagName: 'SCRIPT';
+  async: boolean;
+  src: string;
+  attrs: Record<string, string>;
+  onerror: (() => void) | null;
+  parentNode: { removeChild(node: FakeScriptNode): void } | null;
+  setAttribute(name: string, value: string): void;
+  getAttribute(name: string): string | null;
+}
+
+function createBrowserDomShim(hostname = 'yourmarketgateway.com') {
+  const appendedScripts: FakeScriptNode[] = [];
+  const cookieWrites: string[] = [];
+
+  const head = {
+    appendChild(node: FakeScriptNode) {
+      node.parentNode = {
+        removeChild(target: FakeScriptNode) {
+          const idx = appendedScripts.indexOf(target);
+          if (idx >= 0) appendedScripts.splice(idx, 1);
+          target.parentNode = null;
+        },
+      };
+      appendedScripts.push(node);
+      return node;
+    },
+  };
+
+  let rawCookie = `_ga=GA1.1.123456.7890; _ga_${GA4_CONFIG.measurementId.replace(/^G-/, '')}=GS1.1.test`;
+  const fakeDocument = {
+    title: 'Position Size Calculator — Your Market Gateway',
+    head,
+    get cookie() {
+      return rawCookie;
+    },
+    set cookie(val: string) {
+      cookieWrites.push(val);
+    },
+    createElement(tag: string): FakeScriptNode {
+      assert.equal(tag.toLowerCase(), 'script');
+      const node: FakeScriptNode = {
+        tagName: 'SCRIPT',
+        async: false,
+        src: '',
+        attrs: {},
+        onerror: null,
+        parentNode: null,
+        setAttribute(name: string, value: string) {
+          this.attrs[name] = value;
+        },
+        getAttribute(name: string) {
+          return this.attrs[name] ?? null;
+        },
+      };
+      return node;
+    },
+    querySelector(selector: string) {
+      if (selector.includes('data-ymg-ga4-script="true"')) {
+        return appendedScripts.find((s) => s.attrs['data-ymg-ga4-script'] === 'true') ?? null;
+      }
+      return null;
+    },
+    querySelectorAll(selector: string) {
+      if (selector.includes('data-ymg-ga4-script="true"')) {
+        return appendedScripts.filter((s) => s.attrs['data-ymg-ga4-script'] === 'true');
+      }
+      return [];
+    },
+  };
+
+  const fakeWindow: Record<string, unknown> = {
+    location: {
+      hostname,
+      pathname: '/tools/position-size',
+      search: '',
+      origin: `https://${hostname}`,
+    },
+  };
+
+  return { fakeWindow, fakeDocument, appendedScripts, cookieWrites };
+}
+
+test('4B4-8. Real browserGtagTransport pushes native JavaScript Arguments objects (not Arrays) in exact gtag.js command order', () => {
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+  const { fakeWindow, fakeDocument, appendedScripts } = createBrowserDomShim('yourmarketgateway.com');
+
+  (globalThis as any).window = fakeWindow;
+  (globalThis as any).document = fakeDocument;
+
+  try {
+    const storage = createMemoryStorage();
+    setConsentStorageForTesting(storage);
+    resetConsentForTesting();
+    configureAnalyticsForTesting({
+      transport: browserGtagTransport,
+      envProvider: () =>
+        makeEnv({
+          hostname: 'yourmarketgateway.com',
+          pathname: '/tools/position-size',
+          title: 'Position Size Calculator — Your Market Gateway',
+        }),
+    });
+
+    // Before consent: zero dataLayer, zero gtag, zero injected scripts
+    assert.equal(trackPageView(), false);
+    assert.equal(fakeWindow.dataLayer, undefined);
+    assert.equal(fakeWindow.gtag, undefined);
+    assert.equal(appendedScripts.length, 0);
+
+    // Grant analytics consent and dispatch initial page_view + calculator_view
+    setAnalyticsConsent(true);
+    assert.equal(syncAnalyticsWithConsent(true), true);
+    assert.equal(
+      trackEvent('calculator_view', {
+        calculator_slug: 'position-size',
+        calculator_category: 'risk',
+        selected_jurisdiction: 'GB',
+      }),
+      true
+    );
+
+    // Verify script tag injection and window globals
+    assert.equal(appendedScripts.length, 1);
+    assert.equal(appendedScripts[0].async, true);
+    assert.equal(
+      appendedScripts[0].src,
+      'https://www.googletagmanager.com/gtag/js?id=G-QRQD3J3HT0'
+    );
+    assert.equal(appendedScripts[0].attrs['data-ymg-ga4-script'], 'true');
+    assert.equal(typeof fakeWindow.gtag, 'function');
+    assert.equal(fakeWindow['ga-disable-G-QRQD3J3HT0'], false);
+
+    // CRITICAL REGRESSION GUARD: Every single command entry in window.dataLayer MUST be a native
+    // JavaScript Arguments object (`[object Arguments]`), NOT a plain Array (`[object Array]`),
+    // because Google's gtag.js runtime silently ignores plain Arrays pushed to window.dataLayer.
+    const dataLayer = fakeWindow.dataLayer as unknown as ArrayLike<unknown>[];
+    assert.ok(Array.isArray(dataLayer), 'window.dataLayer must be an array');
+    assert.equal(
+      dataLayer.length,
+      6,
+      'Expected consent default, set send_page_view:false, js, config, page_view, calculator_view'
+    );
+
+    for (let i = 0; i < dataLayer.length; i += 1) {
+      const entry = dataLayer[i];
+      assert.equal(
+        Object.prototype.toString.call(entry),
+        '[object Arguments]',
+        `window.dataLayer[${i}] must be a native [object Arguments] object for gtag.js compatibility`
+      );
+      assert.equal(
+        Array.isArray(entry),
+        false,
+        `window.dataLayer[${i}] must NOT be a plain Array`
+      );
+    }
+
+    // Verify exact gtag.js initialization & event command sequence
+    // 0: consent default (analytics granted only after explicit user consent; all ad_* denied)
+    assert.equal(dataLayer[0][0], 'consent');
+    assert.equal(dataLayer[0][1], 'default');
+    assert.deepEqual(dataLayer[0][2], {
+      analytics_storage: 'granted',
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+    });
+
+    // 1: set send_page_view: false at tag level to prevent duplicate automatic initial page_view
+    assert.equal(dataLayer[1][0], 'set');
+    assert.deepEqual(dataLayer[1][1], { send_page_view: false });
+
+    // 2: js initialization timestamp
+    assert.equal(dataLayer[2][0], 'js');
+    assert.ok(dataLayer[2][1] instanceof Date);
+
+    // 3: config for confirmed GA4 Measurement ID with privacy hardening
+    assert.equal(dataLayer[3][0], 'config');
+    assert.equal(dataLayer[3][1], 'G-QRQD3J3HT0');
+    assert.deepEqual(dataLayer[3][2], {
+      send_page_view: false,
+      anonymize_ip: true,
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+      restricted_data_processing: true,
+      cookie_flags: 'SameSite=Lax;Secure',
+    });
+
+    // 4: page_view event explicitly targeted to G-QRQD3J3HT0
+    assert.equal(dataLayer[4][0], 'event');
+    assert.equal(dataLayer[4][1], 'page_view');
+    assert.equal((dataLayer[4][2] as Record<string, unknown>).send_to, 'G-QRQD3J3HT0');
+    assert.equal((dataLayer[4][2] as Record<string, unknown>).page_path, '/tools/position-size');
+    assert.equal((dataLayer[4][2] as Record<string, unknown>).page_category, 'calculator');
+
+    // 5: calculator_view event explicitly targeted to G-QRQD3J3HT0
+    assert.equal(dataLayer[5][0], 'event');
+    assert.equal(dataLayer[5][1], 'calculator_view');
+    assert.equal((dataLayer[5][2] as Record<string, unknown>).send_to, 'G-QRQD3J3HT0');
+    assert.equal((dataLayer[5][2] as Record<string, unknown>).calculator_slug, 'position-size');
+  } finally {
+    disableAndCleanupAnalytics();
+    configureAnalyticsForTesting({ transport: null, envProvider: null });
+    setConsentStorageForTesting(null);
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+  }
+});
+
+test('4B4-9. Real browserGtagTransport handles withdrawal and same-session re-acceptance cleanly without leaving analytics_storage denied or duplicating scripts', () => {
+  const prevWindow = (globalThis as any).window;
+  const prevDocument = (globalThis as any).document;
+  const { fakeWindow, fakeDocument, appendedScripts, cookieWrites } = createBrowserDomShim(
+    'yourmarketgateway.com'
+  );
+
+  (globalThis as any).window = fakeWindow;
+  (globalThis as any).document = fakeDocument;
+
+  try {
+    const storage = createMemoryStorage();
+    setConsentStorageForTesting(storage);
+    resetConsentForTesting();
+    configureAnalyticsForTesting({
+      transport: browserGtagTransport,
+      envProvider: () =>
+        makeEnv({
+          hostname: 'yourmarketgateway.com',
+          pathname: '/brokers',
+          title: 'Financial Broker Directory — Your Market Gateway',
+        }),
+    });
+
+    // 1. Initial consent acceptance
+    setAnalyticsConsent(true);
+    assert.equal(syncAnalyticsWithConsent(true), true);
+    assert.equal(appendedScripts.length, 1);
+
+    // Simulate gtag.js having loaded into browser memory
+    fakeWindow.google_tag_manager = { 'G-QRQD3J3HT0': { loaded: true } };
+
+    // 2. Withdraw analytics consent -> must disable GA, send consent update denied, remove script, expire cookies
+    setAnalyticsConsent(false);
+    syncAnalyticsWithConsent(false);
+    assert.equal(fakeWindow['ga-disable-G-QRQD3J3HT0'], true);
+    assert.equal(appendedScripts.length, 0);
+    assert.ok(cookieWrites.some((c) => c.startsWith('_ga=')));
+    assert.ok(cookieWrites.some((c) => c.startsWith('_ga_QRQD3J3HT0=')));
+
+    const dataLayer = fakeWindow.dataLayer as ArrayLike<unknown>[];
+    const denyEntry = dataLayer[dataLayer.length - 1];
+    assert.equal(Object.prototype.toString.call(denyEntry), '[object Arguments]');
+    assert.equal(denyEntry[0], 'consent');
+    assert.equal(denyEntry[1], 'update');
+    assert.deepEqual(denyEntry[2], {
+      analytics_storage: 'denied',
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+    });
+
+    const countAfterWithdraw = dataLayer.length;
+    assert.equal(trackEvent('broker_profile_view', { broker_slug: 'pepperstone' }), false);
+    assert.equal(dataLayer.length, countAfterWithdraw, 'No events may be queued while withdrawn');
+
+    // 3. Re-accept analytics in the same session -> must clear ga-disable, emit consent update granted,
+    //    avoid injecting a duplicate gtag.js script when already in memory, and resume page_view dispatch
+    setAnalyticsConsent(true);
+    assert.equal(syncAnalyticsWithConsent(true), true);
+    assert.equal(fakeWindow['ga-disable-G-QRQD3J3HT0'], false);
+    assert.equal(
+      appendedScripts.length,
+      0,
+      'Must not re-inject duplicate gtag.js script when google_tag_manager is already loaded in memory'
+    );
+
+    const newEntries = dataLayer.slice(countAfterWithdraw);
+    assert.equal(newEntries.length, 3, 'Expected consent update granted, config, and page_view');
+    for (const entry of newEntries) {
+      assert.equal(Object.prototype.toString.call(entry), '[object Arguments]');
+    }
+    assert.equal(newEntries[0][0], 'consent');
+    assert.equal(newEntries[0][1], 'update');
+    assert.deepEqual(newEntries[0][2], {
+      analytics_storage: 'granted',
+      ad_storage: 'denied',
+      ad_user_data: 'denied',
+      ad_personalization: 'denied',
+    });
+    assert.equal(newEntries[1][0], 'config');
+    assert.equal(newEntries[1][1], 'G-QRQD3J3HT0');
+    assert.equal(newEntries[2][0], 'event');
+    assert.equal(newEntries[2][1], 'page_view');
+  } finally {
+    disableAndCleanupAnalytics();
+    configureAnalyticsForTesting({ transport: null, envProvider: null });
+    setConsentStorageForTesting(null);
+    (globalThis as any).window = prevWindow;
+    (globalThis as any).document = prevDocument;
+  }
 });

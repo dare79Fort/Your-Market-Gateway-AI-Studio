@@ -55,6 +55,7 @@ let customEnvProvider: (() => AnalyticsRuntimeEnvironment) | null = null;
 let scriptLoaded = false;
 let scriptFailed = false;
 let configSent = false;
+let consentDefaultSent = false;
 let adminSessionActive = false;
 let lastPageViewSignature = '';
 let lastPageViewAt = 0;
@@ -64,6 +65,7 @@ declare global {
   interface Window {
     dataLayer?: unknown[];
     gtag?: (...args: unknown[]) => void;
+    google_tag_manager?: Record<string, unknown>;
     [key: string]: unknown;
   }
 }
@@ -162,20 +164,57 @@ export function expireAnalyticsCookies(hostname?: string): void {
   }
 }
 
-const browserGtagTransport: AnalyticsTransport = {
+const GRANTED_PRIVACY_CONSENT = {
+  analytics_storage: 'granted',
+  ad_storage: 'denied',
+  ad_user_data: 'denied',
+  ad_personalization: 'denied',
+} as const;
+
+const DENIED_PRIVACY_CONSENT = {
+  analytics_storage: 'denied',
+  ad_storage: 'denied',
+  ad_user_data: 'denied',
+  ad_personalization: 'denied',
+} as const;
+
+export const browserGtagTransport: AnalyticsTransport = {
   loadScript(measurementId: string): boolean {
     if (typeof window === 'undefined' || typeof document === 'undefined') return false;
     try {
       window[`ga-disable-${measurementId}`] = false;
       window.dataLayer = window.dataLayer || [];
       if (typeof window.gtag !== 'function') {
-        window.gtag = function gtag(...args: unknown[]) {
-          window.dataLayer?.push(args);
-        };
+        // CRITICAL: Google's gtag.js runtime strictly checks for native JavaScript
+        // `Arguments` objects (`[object Arguments]`) in `window.dataLayer`.
+        // Using rest parameters (`...args`) pushes a plain Array, which gtag.js silently ignores.
+        window.gtag = function gtag() {
+          // eslint-disable-next-line prefer-rest-params
+          window.dataLayer?.push(arguments);
+        } as (...args: unknown[]) => void;
       }
 
+      const gtmAlreadyLoaded = Boolean(
+        window.google_tag_manager &&
+          typeof window.google_tag_manager === 'object' &&
+          measurementId in window.google_tag_manager
+      );
       const existing = document.querySelector(`script[${GA4_SCRIPT_ATTR}="true"]`);
-      if (!existing) {
+
+      if (!consentDefaultSent) {
+        window.gtag('consent', 'default', { ...GRANTED_PRIVACY_CONSENT });
+        // Prevent GA4 Google Tag automatic initial page_view so only YMG's sanitised
+        // React Router page_view events are dispatched (avoids duplicate initial page_views).
+        window.gtag('set', { send_page_view: false });
+        consentDefaultSent = true;
+      } else {
+        // Re-acceptance after withdrawal in the same browser session must explicitly
+        // transition analytics_storage back to 'granted' while keeping all ad_* denied.
+        window.gtag('consent', 'update', { ...GRANTED_PRIVACY_CONSENT });
+      }
+
+      if (!existing && !gtmAlreadyLoaded) {
+        window.gtag('js', new Date());
         const script = document.createElement('script');
         script.async = true;
         script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(measurementId)}`;
@@ -186,7 +225,6 @@ const browserGtagTransport: AnalyticsTransport = {
         document.head.appendChild(script);
       }
 
-      window.gtag('js', new Date());
       return true;
     } catch {
       scriptFailed = true;
@@ -199,12 +237,7 @@ const browserGtagTransport: AnalyticsTransport = {
       if (typeof window !== 'undefined') {
         window[`ga-disable-${measurementId}`] = true;
         if (typeof window.gtag === 'function') {
-          window.gtag('consent', 'update', {
-            analytics_storage: 'denied',
-            ad_storage: 'denied',
-            ad_user_data: 'denied',
-            ad_personalization: 'denied',
-          });
+          window.gtag('consent', 'update', { ...DENIED_PRIVACY_CONSENT });
         }
       }
       if (typeof document !== 'undefined') {
@@ -230,7 +263,10 @@ const browserGtagTransport: AnalyticsTransport = {
   sendEvent(eventName: string, params: Record<string, unknown>): void {
     try {
       if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
-        window.gtag('event', eventName, params);
+        window.gtag('event', eventName, {
+          ...params,
+          send_to: GA4_CONFIG.measurementId,
+        });
       }
     } catch {
       // Never interrupt app execution
@@ -251,6 +287,7 @@ export function configureAnalyticsForTesting(options: {
   scriptLoaded = false;
   scriptFailed = false;
   configSent = false;
+  consentDefaultSent = false;
   adminSessionActive = false;
   lastPageViewSignature = '';
   lastPageViewAt = 0;

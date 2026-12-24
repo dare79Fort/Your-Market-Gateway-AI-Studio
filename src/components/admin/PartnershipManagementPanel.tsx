@@ -1,6 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Bot,
   Briefcase,
   Building2,
@@ -46,6 +49,16 @@ import {
   type PartnerProfileRecord,
   type SimplePartnershipStatus,
 } from '../../../shared/partnerships/types';
+import {
+  DEFAULT_DIRECTORY_SORT_BY,
+  DIRECTORY_SORT_COLUMN_LABELS,
+  formatDirectorySortBy,
+  getNextDirectoryColumnSort,
+  isDefaultDirectorySort,
+  parseDirectorySortBy,
+  sortPartnershipDirectoryRows,
+  type DirectorySortColumn,
+} from '../../../shared/partnerships/sorting';
 import { PartnershipBrokerDetail } from './PartnershipBrokerDetail';
 
 interface Props {
@@ -152,7 +165,22 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
   const [existingOnly, setExistingOnly] = useState(false);
   const [liveLinksOnly, setLiveLinksOnly] = useState(false);
   const [complianceFlagOnly, setComplianceFlagOnly] = useState(false);
-  const [sortBy, setSortBy] = useState('priority_desc');
+  const [sortBy, setSortBy] = useState(DEFAULT_DIRECTORY_SORT_BY);
+
+  const sortSpec = useMemo(() => parseDirectorySortBy(sortBy), [sortBy]);
+  const isDefaultSort = useMemo(() => isDefaultDirectorySort(sortSpec), [sortSpec]);
+  const sortedRows = useMemo(() => sortPartnershipDirectoryRows(rows, sortSpec), [rows, sortSpec]);
+
+  const handleColumnSort = useCallback((column: DirectorySortColumn) => {
+    setSortBy((prev) => {
+      const nextSpec = getNextDirectoryColumnSort(parseDirectorySortBy(prev), column);
+      return formatDirectorySortBy(nextSpec);
+    });
+  }, []);
+
+  const handleResetSorting = useCallback(() => {
+    setSortBy(DEFAULT_DIRECTORY_SORT_BY);
+  }, []);
 
   // Batch preparation state
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -836,13 +864,27 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                 ))}
               </select>
 
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="border border-[#D7D2C8] bg-white px-2.5 py-2">
-                <option value="priority_desc">Sort: Priority High to Low</option>
+              <select
+                aria-label="Sort directory"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="border border-[#D7D2C8] bg-white px-2.5 py-2"
+              >
+                <option value="priority_desc">Sort: Priority High to Low (Default)</option>
                 <option value="priority_asc">Sort: Priority Low to High</option>
                 <option value="name_asc">Sort: Broker A to Z</option>
                 <option value="name_desc">Sort: Broker Z to A</option>
-                <option value="state_asc">Sort: Partnership Status</option>
-                <option value="followup_asc">Sort: Follow-Up Date</option>
+                <option value="corporate_eligibility_asc">Sort: Corporate Eligibility (Best First)</option>
+                <option value="corporate_eligibility_desc">Sort: Corporate Eligibility (Restricted First)</option>
+                <option value="individual_eligibility_asc">Sort: Individual Eligibility (Best First)</option>
+                <option value="individual_eligibility_desc">Sort: Individual Eligibility (Restricted First)</option>
+                <option value="network_asc">Sort: Network / Route A to Z</option>
+                <option value="network_desc">Sort: Network / Route Z to A</option>
+                <option value="link_status_asc">Sort: Affiliate Link Status (Live First)</option>
+                <option value="link_status_desc">Sort: Affiliate Link Status (Unconfigured First)</option>
+                <option value="state_asc">Sort: Partnership Status (Active First)</option>
+                <option value="state_desc">Sort: Partnership Status (Reverse)</option>
+                <option value="followup_asc">Sort: Follow-Up Date (Soonest)</option>
               </select>
             </div>
 
@@ -1023,11 +1065,28 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
 
           {/* Directory Table */}
           <div className="bg-white border border-[#E6E2DA] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#EEEAE2] flex items-center justify-between text-xs font-mono text-[#5B6472]">
-              <span>Showing {rows.length} published broker(s)</span>
-              <span>Click any broker to open full dossier, application prep &amp; enquiry email</span>
+            <div className="px-4 py-3 border-b border-[#EEEAE2] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-[#5B6472]">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>Showing {sortedRows.length} published broker(s)</span>
+                <span className="text-[11px] text-[#0F1B2D]">
+                  Sorted by:{' '}
+                  <strong>
+                    {DIRECTORY_SORT_COLUMN_LABELS[sortSpec.column]} ({sortSpec.direction === 'asc' ? 'Asc' : 'Desc'})
+                  </strong>
+                </span>
+                {!isDefaultSort && (
+                  <button
+                    type="button"
+                    onClick={handleResetSorting}
+                    className="inline-flex items-center gap-1 border border-[#C4A269] bg-[#FAF9F5] px-2 py-0.5 text-[11px] font-mono text-[#0F1B2D] hover:bg-[#0F1B2D] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Reset Sorting
+                  </button>
+                )}
+              </div>
+              <span>Click column headings to sort · Click any broker to open full dossier</span>
             </div>
-            {loading ? (
+            {loading && rows.length === 0 ? (
               <div className="p-8 text-sm text-[#5B6472]">Loading broker affiliate intelligence...</div>
             ) : (
               <div className="overflow-x-auto">
@@ -1038,24 +1097,70 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                         <input
                           type="checkbox"
                           aria-label="Select visible brokers"
-                          checked={rows.length > 0 && selectedIds.length === Math.min(rows.length, 30)}
-                          onChange={(e) => setSelectedIds(e.target.checked ? rows.slice(0, 30).map((r) => r.broker_id) : [])}
+                          checked={sortedRows.length > 0 && selectedIds.length === Math.min(sortedRows.length, 30)}
+                          onChange={(e) =>
+                            setSelectedIds(e.target.checked ? sortedRows.slice(0, 30).map((r) => r.broker_id) : [])
+                          }
                         />
                       </th>
-                      <th className="py-2.5 px-3">Broker &amp; Programme</th>
-                      <th className="py-2.5 px-3">Priority</th>
-                      <th className="py-2.5 px-3">Corp (Topquest)</th>
-                      <th className="py-2.5 px-3">Individual</th>
-                      <th className="py-2.5 px-3">Network / Route</th>
-                      <th className="py-2.5 px-3">Affiliate Link</th>
-                      <th className="py-2.5 px-3">Partnership Status</th>
+                      {(
+                        [
+                          { col: 'broker', label: 'Broker & Programme' },
+                          { col: 'priority', label: 'Priority' },
+                          { col: 'corporate_eligibility', label: 'Corp (Topquest)' },
+                          { col: 'individual_eligibility', label: 'Individual' },
+                          { col: 'network', label: 'Network / Route' },
+                          { col: 'link_status', label: 'Affiliate Link' },
+                          { col: 'status', label: 'Partnership Status' },
+                        ] as Array<{ col: DirectorySortColumn; label: string }>
+                      ).map(({ col, label }) => {
+                        const isActive = sortSpec.column === col;
+                        const ariaSort: 'ascending' | 'descending' | 'none' = isActive
+                          ? sortSpec.direction === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none';
+                        return (
+                          <th
+                            key={col}
+                            aria-sort={ariaSort}
+                            className={`py-2.5 px-3 whitespace-nowrap transition-colors ${
+                              isActive ? 'bg-[#F2EFE8] text-[#0F1B2D] border-b-2 border-b-[#C4A269]' : ''
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleColumnSort(col)}
+                              className={`inline-flex items-center gap-1.5 uppercase font-mono text-[11px] tracking-wide cursor-pointer hover:text-[#0F1B2D] ${
+                                isActive ? 'font-semibold text-[#0F1B2D]' : 'text-[#5B6472]'
+                              }`}
+                              title={`Sort by ${DIRECTORY_SORT_COLUMN_LABELS[col]} (${
+                                isActive && sortSpec.direction === 'asc' ? 'descending' : 'ascending'
+                              })`}
+                            >
+                              <span>{label}</span>
+                              {isActive ? (
+                                sortSpec.direction === 'asc' ? (
+                                  <ArrowUp className="w-3.5 h-3.5 text-[#0F1B2D] shrink-0" aria-hidden="true" />
+                                ) : (
+                                  <ArrowDown className="w-3.5 h-3.5 text-[#0F1B2D] shrink-0" aria-hidden="true" />
+                                )
+                              ) : (
+                                <ArrowUpDown className="w-3 h-3 text-[#94A3B8] shrink-0" aria-hidden="true" />
+                              )}
+                            </button>
+                          </th>
+                        );
+                      })}
                       <th className="py-2.5 pr-4 pl-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EEEAE2]">
-                    {rows.map((r) => {
+                    {sortedRows.map((r) => {
                       const tier = r.priority_override || r.priority_tier;
                       const isExisting = Number(r.existing_relationship_count) > 0;
+                      const activeColBg = (col: DirectorySortColumn) =>
+                        sortSpec.column === col ? 'bg-[#FCFBF8]' : '';
                       return (
                         <tr key={r.broker_id} className="hover:bg-[#FAF9F5] transition-colors">
                           <td className="py-2.5 pl-4 pr-2">
@@ -1066,7 +1171,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                               aria-label={`Select ${r.broker_name}`}
                             />
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className={`py-2.5 px-3 ${activeColBg('broker')}`}>
                             <button
                               type="button"
                               onClick={() => setSelectedBrokerId(r.broker_id)}
@@ -1085,21 +1190,21 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                               </p>
                             </button>
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className={`py-2.5 px-3 whitespace-nowrap ${activeColBg('priority')}`}>
                             <span className={`inline-block font-mono text-[10px] uppercase px-2 py-0.5 border ${tierBadgeClass(tier)}`}>
                               {tier.replace('_', ' ')} · {r.priority_score}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 text-[11px] text-[#2C3545]">
+                          <td className={`py-2.5 px-3 text-[11px] text-[#2C3545] ${activeColBg('corporate_eligibility')}`}>
                             {ELIGIBILITY_LABELS[r.corporate_eligibility_status]}
                           </td>
-                          <td className="py-2.5 px-3 text-[11px] text-[#2C3545]">
+                          <td className={`py-2.5 px-3 text-[11px] text-[#2C3545] ${activeColBg('individual_eligibility')}`}>
                             {ELIGIBILITY_LABELS[r.individual_eligibility_status]}
                           </td>
-                          <td className="py-2.5 px-3 text-[11px] text-[#4A5568]">
+                          <td className={`py-2.5 px-3 text-[11px] text-[#4A5568] ${activeColBg('network')}`}>
                             {r.network_name || (r.tracking_platform_name ? `Direct (${r.tracking_platform_name})` : 'Direct')}
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className={`py-2.5 px-3 whitespace-nowrap ${activeColBg('link_status')}`}>
                             {(r.active_referral_link_count || 0) > 0 ? (
                               <span className="inline-block font-mono text-[10px] uppercase px-2 py-0.5 border border-[#BBF7D0] bg-[#F0FDF4] text-[#146C43]">
                                 Live
@@ -1116,7 +1221,7 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
                               <span className="text-[11px] font-mono text-[#94A3B8]">—</span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className={`py-2.5 px-3 whitespace-nowrap ${activeColBg('status')}`}>
                             {(() => {
                               const st =
                                 r.simple_status ||

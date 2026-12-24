@@ -13,8 +13,8 @@ export function buildExternalAssistantOpenApiSpec(baseUrl: string): Record<strin
       version: '1.0.0',
       description: [
         `Authorised external assistant API for ${CORPORATE_INFO.platformName} (${CORPORATE_INFO.legalOperator}, UK Company No. ${CORPORATE_INFO.companyRegistrationNumber}).`,
-        'Enables authorised assistants (such as ChatGPT Actions) to retrieve broker partnership records, update application progress, record verification/approval details, log follow-ups and manager contacts, record affiliate API discovery notes, and store approved tracking links strictly as DRAFTS.',
-        'Security guardrails: Scoped Bearer API token authentication (SHA-256 hashed server-side), mandatory Idempotency-Key deduplication support, strict input validation, full audit logging, and hard server-side enforcement preventing auto-publication of public affiliate links.',
+        'Enables authorised assistants (such as ChatGPT Actions) to retrieve broker partnership records, update application progress, record verification/approval details, log correspondence, follow-ups, outstanding actions and manager contacts, record affiliate API discovery notes, and store approved tracking links strictly as DRAFTS for non-active partnerships.',
+        'Security guardrails: Scoped Bearer API token authentication (SHA-256 hashed server-side), mandatory Idempotency-Key deduplication support, strict input validation, full audit logging, hard server-side enforcement preventing auto-publication of public affiliate links, and active-partnership protection (administrative updates on active partnerships preserve active lifecycle status and never activate, suspend, terminate, replace, or modify affiliate links or commercial controls).',
       ].join('\n\n'),
       contact: {
         name: CORPORATE_INFO.platformName,
@@ -164,7 +164,7 @@ export function buildExternalAssistantOpenApiSpec(baseUrl: string): Record<strin
             draft_tracking_link: {
               type: 'object',
               description:
-                'Requires scope partnerships:draft_links. Strictly stored as DRAFT (link_enabled = 0); NEVER auto-published.',
+                'Requires scope partnerships:draft_links. Strictly stored as DRAFT (link_enabled = 0); NEVER auto-published. Rejected (403) on active partnerships so live affiliate links cannot be replaced or modified externally.',
               required: ['destination_url'],
               properties: {
                 destination_url: {

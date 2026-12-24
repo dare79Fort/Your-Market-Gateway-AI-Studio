@@ -41,6 +41,7 @@ import {
   type EligibilityStatus,
   type ExternalNetworkSyncRecord,
   type NetworkPublisherAccountRecord,
+  type PartnershipAdminRecord,
   type PartnershipFlexibility,
   type PartnershipLifecycleState,
   type PriorityTier,
@@ -84,6 +85,7 @@ interface DossierResponse {
     regulator_abbr: string | null;
   }>;
   relationships: BrokerPartnershipRecord[];
+  adminRecord?: PartnershipAdminRecord | null;
   network: {
     id: number;
     name: string;
@@ -237,6 +239,25 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
   });
   const [savingLink, setSavingLink] = useState(false);
 
+  // Phase 4B.6: Safe administrative record (correspondence, contacts, notes, follow-up, verified approval)
+  const [editingAdminRecord, setEditingAdminRecord] = useState(false);
+  const [savingAdminRecord, setSavingAdminRecord] = useState(false);
+  const [adminRecordForm, setAdminRecordForm] = useState({
+    partnership_approval_status: 'pending' as PartnershipAdminRecord['partnership_approval_status'],
+    verification_status: 'not_started' as PartnershipAdminRecord['verification_status'],
+    submission_date: '',
+    application_reference: '',
+    follow_up_date: '',
+    manager_name: '',
+    manager_email: '',
+    manager_contact_notes: '',
+    broker_response_summary: '',
+    outstanding_actions: '',
+    contractual_requirements: '',
+    api_integration_notes: '',
+    notes: '',
+  });
+
   const loadDossier = useCallback(
     async (overrides?: {
       profileType?: '' | 'corporate' | 'individual';
@@ -268,6 +289,23 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
             enabled: Boolean(data.affiliateLink.enabled),
             externalAffiliateId: data.affiliateLink.externalAffiliateId || '',
             restrictionsNote: data.affiliateLink.restrictionsNote || '',
+          });
+        }
+        if (data.adminRecord) {
+          setAdminRecordForm({
+            partnership_approval_status: data.adminRecord.partnership_approval_status || 'pending',
+            verification_status: data.adminRecord.verification_status || 'not_started',
+            submission_date: data.adminRecord.submission_date || '',
+            application_reference: data.adminRecord.application_reference || '',
+            follow_up_date: data.adminRecord.follow_up_date || '',
+            manager_name: data.adminRecord.manager_name || '',
+            manager_email: data.adminRecord.manager_email || '',
+            manager_contact_notes: data.adminRecord.manager_contact_notes || '',
+            broker_response_summary: data.adminRecord.broker_response_summary || '',
+            outstanding_actions: data.adminRecord.outstanding_actions || '',
+            contractual_requirements: data.adminRecord.contractual_requirements || '',
+            api_integration_notes: data.adminRecord.api_integration_notes || '',
+            notes: data.adminRecord.notes || '',
           });
         }
         setEditForm({
@@ -304,6 +342,44 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
   useEffect(() => {
     loadDossier();
   }, [loadDossier]);
+
+  const handleSaveAdminRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAdminRecord(true);
+    try {
+      await apiSend(
+        `/api/admin/partnerships/brokers/${brokerId}/admin-record`,
+        'PATCH',
+        {
+          partnershipId: dossier?.adminRecord?.partnership_id || undefined,
+          partnership_approval_status: adminRecordForm.partnership_approval_status,
+          verification_status: adminRecordForm.verification_status,
+          submission_date: adminRecordForm.submission_date.trim() || null,
+          application_reference: adminRecordForm.application_reference.trim(),
+          follow_up_date: adminRecordForm.follow_up_date.trim() || null,
+          manager_name: adminRecordForm.manager_name.trim(),
+          manager_email: adminRecordForm.manager_email.trim(),
+          manager_contact_notes: adminRecordForm.manager_contact_notes.trim(),
+          broker_response_summary: adminRecordForm.broker_response_summary.trim(),
+          outstanding_actions: adminRecordForm.outstanding_actions.trim(),
+          contractual_requirements: adminRecordForm.contractual_requirements.trim(),
+          api_integration_notes: adminRecordForm.api_integration_notes.trim(),
+          notes: adminRecordForm.notes.trim(),
+        },
+        adminToken
+      );
+      setEditingAdminRecord(false);
+      onNotify(
+        'ok',
+        'Partnership administrative record saved. Active lifecycle status and affiliate links were preserved untouched.'
+      );
+      await loadDossier();
+    } catch (err: any) {
+      onNotify('err', err?.message || 'Failed to update partnership administrative record.');
+    } finally {
+      setSavingAdminRecord(false);
+    }
+  };
 
   const copyText = async (key: string, text: string) => {
     try {
@@ -1240,6 +1316,299 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
               </div>
             )}
           </div>
+
+          {/* Phase 4B.6: Partnership Correspondence, Contacts & Verified Administrative Record */}
+          {dossier.adminRecord && ['super_admin', 'commercial', 'compliance'].includes(adminRole) && (
+            <div className="bg-white border border-[#E6E2DA] p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-serif text-lg text-[#0F1B2D]">
+                    Correspondence, Partner Manager &amp; Administrative Record
+                  </h3>
+                  <p className="text-xs text-[#5B6472]">
+                    Maintain correspondence summaries, partner manager contacts, follow-up dates, outstanding actions, and verified approval metadata.
+                  </p>
+                </div>
+                {!editingAdminRecord && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingAdminRecord(true)}
+                    className="inline-flex items-center gap-1.5 border border-[#0F1B2D] px-3 py-1.5 text-xs font-mono text-[#0F1B2D] hover:bg-[#0F1B2D] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit Administrative Record
+                  </button>
+                )}
+              </div>
+
+              {(dossier.hasLivePublicLink || intel.lifecycle_state === 'partnership_active') && (
+                <div className="bg-[#F0FDF4] border border-[#BBF7D0] px-3.5 py-2 text-[11px] text-[#14532D]">
+                  <strong>Active Partnership Protection:</strong> Updating administrative fields here preserves the{' '}
+                  <strong>Active</strong> lifecycle status and never alters or disrupts live affiliate links.
+                </div>
+              )}
+
+              {editingAdminRecord ? (
+                <form onSubmit={handleSaveAdminRecord} className="space-y-3 text-xs bg-[#FAF9F5] border border-[#D7D2C8] p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Verified Approval Status
+                      </label>
+                      <select
+                        value={adminRecordForm.partnership_approval_status}
+                        onChange={(e) =>
+                          setAdminRecordForm({
+                            ...adminRecordForm,
+                            partnership_approval_status: e.target.value as PartnershipAdminRecord['partnership_approval_status'],
+                          })
+                        }
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      >
+                        <option value="approved">Approved</option>
+                        {!(dossier.hasLivePublicLink || intel.lifecycle_state === 'partnership_active') && (
+                          <>
+                            <option value="pending">Pending</option>
+                            <option value="under_review">Under Review</option>
+                            <option value="suspended">Suspended</option>
+                            <option value="rejected">Rejected</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Verification Status
+                      </label>
+                      <select
+                        value={adminRecordForm.verification_status}
+                        onChange={(e) =>
+                          setAdminRecordForm({
+                            ...adminRecordForm,
+                            verification_status: e.target.value as PartnershipAdminRecord['verification_status'],
+                          })
+                        }
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      >
+                        <option value="not_started">Not Started</option>
+                        <option value="pending">Pending</option>
+                        <option value="id_verified">ID Verified</option>
+                        <option value="address_verified">Address Verified</option>
+                        <option value="fully_verified">Fully Verified</option>
+                        <option value="rejected">Rejected</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Submission Date
+                      </label>
+                      <input
+                        type="date"
+                        value={adminRecordForm.submission_date}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, submission_date: e.target.value })}
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Follow-Up Date
+                      </label>
+                      <input
+                        type="date"
+                        value={adminRecordForm.follow_up_date}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, follow_up_date: e.target.value })}
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Application Reference / Affiliate ID
+                      </label>
+                      <input
+                        value={adminRecordForm.application_reference}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, application_reference: e.target.value })}
+                        placeholder="e.g. Affiliate ID 43599"
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Partner Manager Name
+                      </label>
+                      <input
+                        value={adminRecordForm.manager_name}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, manager_name: e.target.value })}
+                        placeholder="Partner manager full name"
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Partner Manager Email
+                      </label>
+                      <input
+                        type="email"
+                        value={adminRecordForm.manager_email}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, manager_email: e.target.value })}
+                        placeholder="partners@broker.com"
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                      Manager Contact Notes
+                    </label>
+                    <input
+                      value={adminRecordForm.manager_contact_notes}
+                      onChange={(e) => setAdminRecordForm({ ...adminRecordForm, manager_contact_notes: e.target.value })}
+                      placeholder="Timezone, preferred contact channel, escalation notes..."
+                      className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Broker Correspondence / Response Summary
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={adminRecordForm.broker_response_summary}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, broker_response_summary: e.target.value })}
+                        placeholder="Latest confirmed broker correspondence..."
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Outstanding Actions
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={adminRecordForm.outstanding_actions}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, outstanding_actions: e.target.value })}
+                        placeholder="Remaining follow-ups or leave blank if none..."
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        Contractual Requirements
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={adminRecordForm.contractual_requirements}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, contractual_requirements: e.target.value })}
+                        placeholder="Jurisdiction restrictions, disclosures, promotional terms..."
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                        API / Postback Integration Notes
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={adminRecordForm.api_integration_notes}
+                        onChange={(e) => setAdminRecordForm({ ...adminRecordForm, api_integration_notes: e.target.value })}
+                        placeholder="Reporting API or S2S postback configuration notes..."
+                        className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-mono text-[10px] uppercase text-[#5B6472] mb-1">
+                      Internal Administrative Notes
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={adminRecordForm.notes}
+                      onChange={(e) => setAdminRecordForm({ ...adminRecordForm, notes: e.target.value })}
+                      className="w-full border border-[#D7D2C8] bg-white px-2.5 py-1.5"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={savingAdminRecord}
+                      className="bg-[#0F1B2D] text-white px-4 py-1.5 font-mono hover:bg-[#1A4B84] cursor-pointer disabled:opacity-60"
+                    >
+                      {savingAdminRecord ? 'Saving...' : 'Save Administrative Record'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingAdminRecord(false)}
+                      className="border border-[#D7D2C8] bg-white px-3 py-1.5 font-mono text-[#5B6472] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="bg-[#FAF9F5] border border-[#EEEAE2] p-3">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Approval Status</p>
+                    <p className="font-mono font-semibold text-[#0F1B2D] mt-0.5 uppercase">
+                      {dossier.adminRecord.partnership_approval_status.replace(/_/g, ' ')}
+                    </p>
+                  </div>
+                  <div className="bg-[#FAF9F5] border border-[#EEEAE2] p-3">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Verification Status</p>
+                    <p className="font-mono font-semibold text-[#0F1B2D] mt-0.5 uppercase">
+                      {dossier.adminRecord.verification_status.replace(/_/g, ' ')}
+                    </p>
+                  </div>
+                  <div className="bg-[#FAF9F5] border border-[#EEEAE2] p-3">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Reference / Affiliate ID</p>
+                    <p className="font-mono text-[#0F1B2D] mt-0.5">
+                      {dossier.adminRecord.application_reference || 'Not recorded'}
+                    </p>
+                  </div>
+                  <div className="bg-[#FAF9F5] border border-[#EEEAE2] p-3">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Follow-Up / Submitted</p>
+                    <p className="font-mono text-[#0F1B2D] mt-0.5">
+                      {dossier.adminRecord.follow_up_date || 'No follow-up'} ·{' '}
+                      {dossier.adminRecord.submission_date || 'No date'}
+                    </p>
+                  </div>
+                  <div className="md:col-span-2 bg-[#FCFBF9] border border-[#EEEAE2] p-3 space-y-1">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Broker Correspondence Summary</p>
+                    <p className="text-[#2C3545] whitespace-pre-wrap">
+                      {dossier.adminRecord.broker_response_summary || 'No correspondence recorded yet.'}
+                    </p>
+                  </div>
+                  <div className="md:col-span-2 bg-[#FCFBF9] border border-[#EEEAE2] p-3 space-y-1">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Outstanding Actions</p>
+                    <p className="text-[#2C3545] whitespace-pre-wrap">
+                      {dossier.adminRecord.outstanding_actions || 'No outstanding actions recorded.'}
+                    </p>
+                  </div>
+                  <div className="md:col-span-2 bg-[#FCFBF9] border border-[#EEEAE2] p-3 space-y-1">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Partner Manager Contact</p>
+                    <p className="text-[#0F1B2D]">
+                      {dossier.adminRecord.manager_name || 'Not recorded'}
+                      {dossier.adminRecord.manager_email ? ` · ${dossier.adminRecord.manager_email}` : ''}
+                    </p>
+                    {dossier.adminRecord.manager_contact_notes && (
+                      <p className="text-[#5B6472]">{dossier.adminRecord.manager_contact_notes}</p>
+                    )}
+                  </div>
+                  <div className="md:col-span-2 bg-[#FCFBF9] border border-[#EEEAE2] p-3 space-y-1">
+                    <p className="font-mono text-[10px] uppercase text-[#5B6472]">Contractual &amp; API Notes</p>
+                    <p className="text-[#2C3545]">
+                      {dossier.adminRecord.contractual_requirements || dossier.adminRecord.api_integration_notes || 'None recorded.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Regulated Legal Entities & Partnership Evidence Ledger */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

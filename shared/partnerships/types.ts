@@ -544,6 +544,7 @@ export interface BrokerAffiliateIntelligenceRecord {
   primary_referral_code?: string | null;
   primary_referral_url?: string;
   preserved_existing_link?: boolean;
+  updated_at?: string;
 }
 
 export interface BrokerPartnershipRecord {
@@ -583,6 +584,41 @@ export interface BrokerPartnershipRecord {
   notes: string;
   created_at?: string;
   updated_at?: string;
+  // Phase 4B.3 / 4B.6 joined administrative & correspondence metadata (broker_partnership_automation_ext)
+  submission_date?: string | null;
+  application_reference?: string;
+  verification_status?: 'not_started' | 'pending' | 'id_verified' | 'address_verified' | 'fully_verified' | 'rejected';
+  partnership_approval_status?: 'pending' | 'under_review' | 'approved' | 'rejected' | 'suspended';
+  broker_response_summary?: string;
+  outstanding_actions?: string;
+  contractual_requirements?: string;
+  manager_name?: string;
+  manager_email?: string;
+  manager_contact_notes?: string;
+  api_integration_notes?: string;
+  last_external_update_at?: string | null;
+  last_external_actor?: string;
+}
+
+export interface PartnershipAdminRecord {
+  partnership_id: number | null;
+  lifecycle_state: PartnershipLifecycleState;
+  submission_date: string | null;
+  application_reference: string;
+  verification_status: 'not_started' | 'pending' | 'id_verified' | 'address_verified' | 'fully_verified' | 'rejected';
+  partnership_approval_status: 'pending' | 'under_review' | 'approved' | 'rejected' | 'suspended';
+  broker_response_summary: string;
+  outstanding_actions: string;
+  contractual_requirements: string;
+  manager_name: string;
+  manager_email: string;
+  manager_contact_notes: string;
+  api_integration_notes: string;
+  follow_up_date: string | null;
+  notes: string;
+  last_external_update_at: string | null;
+  last_external_actor: string;
+  updated_at: string | null;
 }
 
 export interface PortableAssistantPackage {

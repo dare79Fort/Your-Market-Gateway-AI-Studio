@@ -469,9 +469,9 @@ async function applySingleBrokerUpdate(
   brokerSlug: string,
   patch: z.infer<typeof externalPartnershipPatchSchema>
 ): Promise<{ ok: true; result: Record<string, unknown> } | { ok: false; status: number; error: string }> {
-  // Hard server-side guardrail: external assistants NEVER publish public affiliate links
+  // Hard server-side guardrail: external assistants NEVER publish, activate, suspend, or modify commercial controls
   if (
-    patch.owner_activation_authorised === true ||
+    patch.owner_activation_authorised !== undefined ||
     patch.publish_public_link === true ||
     patch.draft_tracking_link?.link_enabled === true ||
     patch.draft_tracking_link?.publish === true
@@ -480,7 +480,7 @@ async function applySingleBrokerUpdate(
       ok: false,
       status: 403,
       error:
-        'External assistants are prohibited from publishing or activating public affiliate links. Submit tracking URLs via draft_tracking_link; owner publication happens exclusively in the YMG Admin Console.',
+        'External assistants are prohibited from publishing, activating, suspending, or modifying public affiliate links or commercial controls. Owner publication happens exclusively in the YMG Admin Console.',
     };
   }
 
@@ -502,8 +502,8 @@ async function applySingleBrokerUpdate(
   }
 
   const slug = brokerSlug.trim().toLowerCase();
-  const broker = await db.get<{ id: number; slug: string; name: string }>(
-    'SELECT id, slug, name FROM brokers WHERE slug = ?',
+  const broker = await db.get<{ id: number; slug: string; name: string; official_website: string }>(
+    'SELECT id, slug, name, official_website FROM brokers WHERE slug = ?',
     slug
   );
   if (!broker) {
@@ -548,28 +548,78 @@ async function applySingleBrokerUpdate(
     );
   }
 
-  const resolvedApplicantType = patch.applicant_type || existing?.applicant_type || 'individual';
-  const derivedLifecycleFromApproval =
-    patch.partnership_approval_status === 'approved'
-      ? 'partnership_approved'
-      : patch.partnership_approval_status === 'rejected'
-        ? 'application_rejected'
-        : patch.partnership_approval_status === 'suspended'
-          ? 'partnership_suspended'
-          : undefined;
+  const activeLinkRow = await db.get<{ c: number }>(
+    'SELECT COUNT(*) as c FROM referral_links WHERE broker_id = ? AND link_enabled = 1',
+    broker.id
+  );
+  const hasEnabledReferralLink = Number(activeLinkRow?.c || 0) > 0;
+  const hasPreservedActiveLink = /[?&](camp|ref|aff|bta|partner|clickid)=|\/rc\/|\/go\/|\/visit\//i.test(
+    broker.official_website || ''
+  );
+  const isActivePartnership =
+    existing?.lifecycle_state === 'partnership_active' ||
+    intel?.lifecycle_state === 'partnership_active' ||
+    hasEnabledReferralLink ||
+    hasPreservedActiveLink;
 
-  const targetLifecycle =
-    patch.application_status ||
-    derivedLifecycleFromApproval ||
-    existing?.lifecycle_state ||
-    (patch.submission_date ? 'application_submitted' : 'application_preparation_pending');
+  // Phase 4B.6 Active Partnership Protection:
+  // Permit safe administrative updates (correspondence, contacts, notes, follow-up dates, outstanding actions,
+  // contractual requirements, verification status, verified 'approved' approval status, API notes)
+  // while strictly blocking link additions/modifications and lifecycle/commercial status mutations.
+  if (isActivePartnership) {
+    if (patch.draft_tracking_link) {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          'External assistants cannot add, replace, or modify affiliate links for an active partnership. Existing live affiliate links are protected and may only be managed in the YMG Admin Console.',
+      };
+    }
+    if (patch.application_status !== undefined && patch.application_status !== 'partnership_active') {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          'External assistants cannot change, downgrade, suspend, or terminate the lifecycle status of an active partnership. Omit application_status or keep it "partnership_active" when recording administrative updates.',
+      };
+    }
+    if (patch.partnership_approval_status !== undefined && patch.partnership_approval_status !== 'approved') {
+      return {
+        ok: false,
+        status: 403,
+        error: `External assistants cannot set partnership_approval_status to "${patch.partnership_approval_status}" on an active partnership. Commercial suspension or revocation requires owner action in the YMG Admin Console.`,
+      };
+    }
+  }
+
+  const resolvedApplicantType = existing?.applicant_type || patch.applicant_type || 'individual';
+  const derivedLifecycleFromApproval =
+    isActivePartnership
+      ? undefined
+      : patch.partnership_approval_status === 'approved'
+        ? 'partnership_approved'
+        : patch.partnership_approval_status === 'rejected'
+          ? 'application_rejected'
+          : patch.partnership_approval_status === 'suspended'
+            ? 'partnership_suspended'
+            : undefined;
+
+  const targetLifecycle = isActivePartnership
+    ? existing?.lifecycle_state === 'partnership_active' || intel?.lifecycle_state === 'partnership_active'
+      ? 'partnership_active'
+      : existing?.lifecycle_state || intel?.lifecycle_state || 'partnership_active'
+    : patch.application_status ||
+      derivedLifecycleFromApproval ||
+      existing?.lifecycle_state ||
+      (patch.submission_date ? 'application_submitted' : 'application_preparation_pending');
 
   // Guard: never allow external assistant to force commercial_activation_authorised or partnership_active
   // on a brand-new or non-active relationship (owner controls live activation)
-  const safeLifecycle =
-    (targetLifecycle === 'commercial_activation_authorised' || targetLifecycle === 'partnership_active') &&
-    existing?.lifecycle_state !== 'partnership_active' &&
-    existing?.is_existing_relationship !== 1
+  const safeLifecycle = isActivePartnership
+    ? targetLifecycle
+    : (targetLifecycle === 'commercial_activation_authorised' || targetLifecycle === 'partnership_active') &&
+        existing?.lifecycle_state !== 'partnership_active' &&
+        existing?.is_existing_relationship !== 1
       ? 'partnership_approved'
       : targetLifecycle;
 
@@ -604,11 +654,11 @@ async function applySingleBrokerUpdate(
     const setParts: string[] = ["updated_at = datetime('now')"];
     const values: unknown[] = [];
 
-    if (patch.applicant_type && existing.is_existing_relationship !== 1) {
+    if (patch.applicant_type && existing.is_existing_relationship !== 1 && !isActivePartnership) {
       setParts.push('applicant_type = ?');
       values.push(patch.applicant_type);
     }
-    if (patch.application_status || derivedLifecycleFromApproval) {
+    if (!isActivePartnership && (patch.application_status || derivedLifecycleFromApproval)) {
       setParts.push('lifecycle_state = ?');
       values.push(safeLifecycle);
     }
@@ -656,7 +706,7 @@ async function applySingleBrokerUpdate(
       patch.submission_date ?? null,
       patch.application_reference ?? '',
       patch.verification_status ?? 'not_started',
-      patch.partnership_approval_status ?? 'pending',
+      patch.partnership_approval_status ?? (isActivePartnership ? 'approved' : 'pending'),
       patch.broker_response_summary ?? '',
       patch.outstanding_actions ?? '',
       patch.contractual_requirements ?? '',
@@ -706,6 +756,7 @@ async function applySingleBrokerUpdate(
     const intelSets: string[] = ["updated_at = datetime('now')"];
     const intelVals: unknown[] = [];
     if (
+      !isActivePartnership &&
       (patch.application_status || derivedLifecycleFromApproval) &&
       intel.lifecycle_state !== 'partnership_active'
     ) {
@@ -716,7 +767,7 @@ async function applySingleBrokerUpdate(
       intelSets.push('follow_up_date = ?');
       intelVals.push(patch.follow_up_date);
     }
-    if (patch.outstanding_actions !== undefined && patch.outstanding_actions.trim()) {
+    if (patch.outstanding_actions !== undefined) {
       intelSets.push('recommended_next_action = ?');
       intelVals.push(patch.outstanding_actions.trim().slice(0, 500));
     }

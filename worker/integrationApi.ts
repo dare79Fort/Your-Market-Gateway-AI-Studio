@@ -27,6 +27,11 @@ import {
   updateBrokerApiDiscovery,
   updateProviderConnection,
 } from '../shared/integrations/integrationService.ts';
+import {
+  ingestCellxpertPostback,
+  listCellxpertBrokerConfigs,
+  upsertCellxpertBrokerConfig,
+} from '../shared/integrations/cellxpertPostback.ts';
 import type { AdapterCredentialsEnv } from '../shared/integrations/types.ts';
 import { BASELINE_USD_RATES } from '../shared/tools/instruments.ts';
 
@@ -36,8 +41,13 @@ const NO_STORE = {
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
 
+const POSTBACK_NO_STORE = {
+  ...NO_STORE,
+  'Referrer-Policy': 'no-referrer',
+};
+
 function workerToAdapterEnv(env: WorkerEnv): AdapterCredentialsEnv {
-  return {
+  const out: AdapterCredentialsEnv = {
     IMPACT_ACCOUNT_SID: env.IMPACT_ACCOUNT_SID,
     IMPACT_AUTH_TOKEN: env.IMPACT_AUTH_TOKEN,
     CELLXPERT_API_KEY: env.CELLXPERT_API_KEY,
@@ -52,10 +62,17 @@ function workerToAdapterEnv(env: WorkerEnv): AdapterCredentialsEnv {
     YMG_WEBHOOK_SECRET_IMPACT: env.YMG_WEBHOOK_SECRET_IMPACT,
     YMG_WEBHOOK_SECRET_XM: env.YMG_WEBHOOK_SECRET_XM,
     YMG_WEBHOOK_SECRET_BLACKBULL: env.YMG_WEBHOOK_SECRET_BLACKBULL,
+    YMG_POSTBACK_ID_HASH_SECRET: env.YMG_POSTBACK_ID_HASH_SECRET,
     YMG_ALLOW_MOCK_IMPACT: env.YMG_ALLOW_MOCK_IMPACT,
     YMG_ALLOW_MOCK_INTEGRATIONS: env.YMG_ALLOW_MOCK_INTEGRATIONS,
     NODE_ENV: 'production',
   };
+  for (const [k, v] of Object.entries(env as Record<string, unknown>)) {
+    if (k.startsWith('YMG_CELLXPERT_POSTBACK_TOKEN_') && typeof v === 'string') {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 // =========================================================================
@@ -156,6 +173,84 @@ export async function handleWebhookRequest(
 }
 
 // =========================================================================
+// 2B. UNIVERSAL CELLXPERT S2S POSTBACKS (/api/integrations/postbacks/cellxpert/:brokerSlug)
+// =========================================================================
+export async function handleCellxpertPostbackRequest(
+  request: Request,
+  url: URL,
+  db: YmgAsyncDb,
+  env: WorkerEnv
+): Promise<Response | null> {
+  const match = url.pathname.match(/^\/api\/integrations\/postbacks\/cellxpert\/([a-z0-9-]+)$/i);
+  if (!match) return null;
+
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed. Use GET or POST.' }, 405, POSTBACK_NO_STORE);
+  }
+
+  // Merge query string parameters and (for POST) form-urlencoded or JSON body without ever logging raw values
+  const params: Record<string, string> = {};
+  url.searchParams.forEach((value, key) => {
+    params[key] = value;
+  });
+
+  if (method === 'POST') {
+    const rawBody = await request.text();
+    if (rawBody.length > 65536) {
+      return jsonResponse({ error: 'Postback payload exceeds maximum allowed size.' }, 413, POSTBACK_NO_STORE);
+    }
+    const trimmed = rawBody.trim();
+    if (trimmed) {
+      const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
+      if (contentType.includes('application/json') || trimmed.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+              if (v !== null && v !== undefined && typeof v !== 'object') {
+                params[k] = String(v);
+              }
+            }
+          } else {
+            return jsonResponse({ error: 'Invalid JSON postback payload.' }, 400, POSTBACK_NO_STORE);
+          }
+        } catch {
+          return jsonResponse({ error: 'Malformed JSON postback payload.' }, 400, POSTBACK_NO_STORE);
+        }
+      } else {
+        const form = new URLSearchParams(trimmed);
+        form.forEach((value, key) => {
+          params[key] = value;
+        });
+      }
+    }
+  }
+
+  const forwarded = request.headers.get('X-Forwarded-For');
+  const sourceIp =
+    request.headers.get('CF-Connecting-IP') ||
+    (forwarded ? forwarded.split(',')[0].trim() : null) ||
+    null;
+
+  const res = await ingestCellxpertPostback(
+    db,
+    {
+      method,
+      brokerSlug: match[1],
+      params,
+      headers: {
+        postbackToken: request.headers.get('X-YMG-Postback-Token'),
+        authorization: request.headers.get('Authorization'),
+        sourceIp,
+      },
+    },
+    workerToAdapterEnv(env)
+  );
+  return jsonResponse(res.body, res.status, POSTBACK_NO_STORE);
+}
+
+// =========================================================================
 // 3. AUTHENTICATED ADMIN INTEGRATIONS & UNIFIED REPORTS
 // =========================================================================
 export async function handleIntegrationAdminRequest(
@@ -168,10 +263,36 @@ export async function handleIntegrationAdminRequest(
   const { pathname } = url;
   const method = request.method.toUpperCase();
   const adapterEnv = workerToAdapterEnv(env);
+  const baseUrl = env.APP_URL || `${url.protocol}//${url.host}`;
 
   if (method === 'GET' && pathname === '/api/admin/integrations/overview') {
-    const overview = await getIntegrationsOverview(db, adapterEnv);
+    const overview = await getIntegrationsOverview(db, adapterEnv, baseUrl);
     return jsonResponse(overview, 200, NO_STORE);
+  }
+
+  if (method === 'GET' && pathname === '/api/admin/integrations/cellxpert') {
+    const brokers = await listCellxpertBrokerConfigs(db, adapterEnv, baseUrl);
+    return jsonResponse({ brokers }, 200, NO_STORE);
+  }
+
+  const cellxpertBrokerMatch = pathname.match(/^\/api\/admin\/integrations\/cellxpert\/([a-z0-9-]+)$/i);
+  if (method === 'PUT' && cellxpertBrokerMatch) {
+    if (!hasAllowedRole(adminUser, ['super_admin', 'commercial'])) {
+      return jsonResponse({ error: 'Insufficient permissions to configure Cellxpert postbacks.' }, 403, NO_STORE);
+    }
+    const body = await readJsonBody(request);
+    if (!body) {
+      return jsonResponse({ error: 'Invalid JSON request body.' }, 400, NO_STORE);
+    }
+    const res = await upsertCellxpertBrokerConfig(
+      db,
+      { email: adminUser.email, role: adminUser.role },
+      cellxpertBrokerMatch[1],
+      body,
+      adapterEnv,
+      baseUrl
+    );
+    return jsonResponse(res.body, res.status, NO_STORE);
   }
 
   if (method === 'POST' && pathname === '/api/admin/integrations/assistant-tokens') {

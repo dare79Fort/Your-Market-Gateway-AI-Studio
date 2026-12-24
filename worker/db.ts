@@ -37,9 +37,22 @@ export interface WorkerEnv {
   YMG_WEBHOOK_SECRET_IMPACT?: string;
   YMG_WEBHOOK_SECRET_XM?: string;
   YMG_WEBHOOK_SECRET_BLACKBULL?: string;
+  /** Phase 4B.5 — Persistent pseudonymous ID hashing secret (separate from auth tokens). */
+  YMG_POSTBACK_ID_HASH_SECRET?: string;
+  /** Phase 4B.5 — Broker-specific Cellxpert postback authentication tokens (+ optional _PREVIOUS rotation tokens). */
+  YMG_CELLXPERT_POSTBACK_TOKEN_BLACKBULL?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_BLACKBULL_PREVIOUS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_TICKMILL?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_TICKMILL_PREVIOUS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_VANTAGE_FX?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_VANTAGE_FX_PREVIOUS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_EIGHTCAP?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_EIGHTCAP_PREVIOUS?: string;
   /** Strictly for automated/local testing only. Must NEVER be set in production. */
   YMG_ALLOW_MOCK_IMPACT?: string;
   YMG_ALLOW_MOCK_INTEGRATIONS?: string;
+  /** Allows adding future broker-specific YMG_CELLXPERT_POSTBACK_TOKEN_<BROKER> Worker Secrets without code changes. */
+  [key: string]: unknown;
 }
 
 export interface YmgRunResult {

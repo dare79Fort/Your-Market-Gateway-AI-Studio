@@ -8,6 +8,7 @@ import {
   ExternalLink,
   KeyRound,
   Plug,
+  Radio,
   RefreshCw,
   ShieldAlert,
   Trash2,
@@ -19,10 +20,12 @@ import type {
   AffiliateSyncRunRecord,
   AffiliateWebhookEventRecord,
   BrokerApiDiscoveryRecord,
+  CellxpertBrokerOverviewItem,
   ExternalApiScope,
   ExternalApiTokenSummary,
   ProviderConnectionRecord,
 } from '../../../shared/integrations/types';
+import { CellxpertPostbacksTab } from './CellxpertPostbacksTab';
 
 interface Props {
   adminToken: string;
@@ -30,7 +33,7 @@ interface Props {
   onNotify: (type: 'ok' | 'err', text: string) => void;
 }
 
-type SubTab = 'providers' | 'discovery' | 'assistant' | 'imports';
+type SubTab = 'providers' | 'cellxpert' | 'discovery' | 'assistant' | 'imports';
 
 const AVAILABILITY_STYLES: Record<string, string> = {
   confirmed: 'bg-[#ECFDF3] text-[#146C43] border-[#A7F3D0]',
@@ -101,6 +104,8 @@ export function AffiliateIntegrationsPanel({ adminToken, adminRole, onNotify }: 
   const [syncRuns, setSyncRuns] = useState<AffiliateSyncRunRecord[]>([]);
   const [webhookEvents, setWebhookEvents] = useState<AffiliateWebhookEventRecord[]>([]);
   const [tokens, setTokens] = useState<ExternalApiTokenSummary[]>([]);
+  const [cellxpertBrokers, setCellxpertBrokers] = useState<CellxpertBrokerOverviewItem[]>([]);
+  const [availableBrokers, setAvailableBrokers] = useState<Array<{ slug: string; name: string }>>([]);
 
   // Provider editing / actions
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -151,12 +156,16 @@ export function AffiliateIntegrationsPanel({ adminToken, adminRole, onNotify }: 
         syncRuns?: AffiliateSyncRunRecord[];
         webhookEvents?: AffiliateWebhookEventRecord[];
         externalTokens?: ExternalApiTokenSummary[];
+        cellxpertBrokers?: CellxpertBrokerOverviewItem[];
+        availableBrokers?: Array<{ slug: string; name: string }>;
       }>('/api/admin/integrations/overview', adminToken);
       setProviders(asArray(data?.providers));
       setDiscovery(asArray(data?.brokerApiDiscovery));
       setSyncRuns(asArray(data?.syncRuns));
       setWebhookEvents(asArray(data?.webhookEvents));
       setTokens(asArray(data?.externalTokens));
+      setCellxpertBrokers(asArray(data?.cellxpertBrokers));
+      setAvailableBrokers(asArray(data?.availableBrokers));
     } catch (err: any) {
       onNotify('err', err?.message || 'Failed to load Affiliate Integrations data.');
     } finally {
@@ -439,6 +448,7 @@ export function AffiliateIntegrationsPanel({ adminToken, adminRole, onNotify }: 
           {(
             [
               { id: 'providers', label: 'Provider Connections & Sync', icon: Plug },
+              { id: 'cellxpert', label: `Cellxpert S2S Postbacks (${cellxpertBrokers.length})`, icon: Radio },
               { id: 'discovery', label: `Broker API Discovery (${discovery.length})`, icon: Database },
               { id: 'assistant', label: 'External Assistant API (ChatGPT)', icon: Bot },
               { id: 'imports', label: 'CSV & Email Report Imports', icon: Upload },
@@ -560,16 +570,17 @@ export function AffiliateIntegrationsPanel({ adminToken, adminRole, onNotify }: 
                           >
                             {busyKey === `test:${p.provider_key}` ? 'Testing...' : 'Test Connection'}
                           </button>
-                          {!['webhook', 'csv_import', 'email_derived'].includes(p.adapter_type) && (
-                            <button
-                              type="button"
-                              onClick={() => handleSyncProvider(p.provider_key)}
-                              disabled={busyKey === `sync:${p.provider_key}`}
-                              className="bg-[#0F1B2D] text-white px-2.5 py-1 text-[11px] font-mono hover:bg-[#1A2B44] cursor-pointer"
-                            >
-                              {busyKey === `sync:${p.provider_key}` ? 'Syncing...' : 'Sync Now'}
-                            </button>
-                          )}
+                          {!['webhook', 'csv_import', 'email_derived'].includes(p.adapter_type) &&
+                            !p.provider_key.startsWith('cellxpert:') && (
+                              <button
+                                type="button"
+                                onClick={() => handleSyncProvider(p.provider_key)}
+                                disabled={busyKey === `sync:${p.provider_key}`}
+                                className="bg-[#0F1B2D] text-white px-2.5 py-1 text-[11px] font-mono hover:bg-[#1A2B44] cursor-pointer"
+                              >
+                                {busyKey === `sync:${p.provider_key}` ? 'Syncing...' : 'Sync Now'}
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() =>
@@ -583,21 +594,22 @@ export function AffiliateIntegrationsPanel({ adminToken, adminRole, onNotify }: 
                           >
                             {p.enabled === 1 ? 'Disable' : 'Enable'}
                           </button>
-                          {!['webhook', 'csv_import', 'email_derived'].includes(p.adapter_type) && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleToggleProviderField(
-                                  p.provider_key,
-                                  { schedule_enabled: p.schedule_enabled !== 1 },
-                                  `Scheduled sync ${p.schedule_enabled === 1 ? 'paused' : 'enabled'} for ${p.display_name}.`
-                                )
-                              }
-                              className="border border-[#D7D2C8] bg-white px-2.5 py-1 text-[11px] font-mono text-[#2C3545] hover:bg-[#F9F8F6] cursor-pointer"
-                            >
-                              {p.schedule_enabled === 1 ? 'Pause Cron' : 'Enable Cron'}
-                            </button>
-                          )}
+                          {!['webhook', 'csv_import', 'email_derived'].includes(p.adapter_type) &&
+                            !p.provider_key.startsWith('cellxpert:') && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleToggleProviderField(
+                                    p.provider_key,
+                                    { schedule_enabled: p.schedule_enabled !== 1 },
+                                    `Scheduled sync ${p.schedule_enabled === 1 ? 'paused' : 'enabled'} for ${p.display_name}.`
+                                  )
+                                }
+                                className="border border-[#D7D2C8] bg-white px-2.5 py-1 text-[11px] font-mono text-[#2C3545] hover:bg-[#F9F8F6] cursor-pointer"
+                              >
+                                {p.schedule_enabled === 1 ? 'Pause Cron' : 'Enable Cron'}
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => {
@@ -812,6 +824,18 @@ export function AffiliateIntegrationsPanel({ adminToken, adminRole, onNotify }: 
             </div>
           </div>
         </div>
+      )}
+
+      {/* SUB-TAB 1B: CELLXPERT S2S POSTBACKS */}
+      {subTab === 'cellxpert' && (
+        <CellxpertPostbacksTab
+          adminToken={adminToken}
+          canManage={canManage}
+          cellxpertBrokers={cellxpertBrokers}
+          availableBrokers={availableBrokers}
+          onReload={loadOverview}
+          onNotify={onNotify}
+        />
       )}
 
       {/* SUB-TAB 2: BROKER API DISCOVERY */}

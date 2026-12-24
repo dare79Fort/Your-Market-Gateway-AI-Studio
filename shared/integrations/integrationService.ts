@@ -21,11 +21,16 @@ import {
   type RawMetricRow,
   type RawPayoutRow,
 } from './reporting.ts';
+import {
+  listCellxpertBrokerConfigs,
+  resolveCellxpertBrokerSecrets,
+} from './cellxpertPostback.ts';
 import type {
   AdapterCredentialsEnv,
   AffiliateSyncRunRecord,
   AffiliateWebhookEventRecord,
   BrokerApiDiscoveryRecord,
+  CellxpertBrokerOverviewItem,
   ExternalApiScope,
   ExternalApiTokenSummary,
   NormalizedPayoutRecord,
@@ -119,6 +124,34 @@ function decorateProviderConnection(
   row: ProviderConnectionRecord,
   env: AdapterCredentialsEnv
 ): ProviderConnectionRecord {
+  // Broker-specific Cellxpert S2S postback connections (`cellxpert:<brokerSlug>`)
+  if (row.provider_key.startsWith('cellxpert:')) {
+    const slug = row.provider_key.slice('cellxpert:'.length);
+    const sec = resolveCellxpertBrokerSecrets(slug, env);
+    const configuredSecrets = [
+      { name: sec.authTokenEnvVar, configured: sec.authTokenConfigured },
+      { name: 'YMG_POSTBACK_ID_HASH_SECRET', configured: sec.idHashSecretConfigured },
+    ];
+    const effectiveStatus =
+      row.enabled === 0
+        ? 'disabled'
+        : sec.liveReady
+          ? row.connection_status === 'error'
+            ? 'error'
+            : row.connection_status === 'awaiting_confirmation'
+              ? 'awaiting_confirmation'
+              : 'connected'
+          : row.connection_status === 'awaiting_confirmation'
+            ? 'awaiting_confirmation'
+            : 'not_configured';
+    return {
+      ...row,
+      connection_status: effectiveStatus,
+      configured_secrets: configuredSecrets,
+      live_ready: sec.liveReady,
+    };
+  }
+
   const secretNames = parseStringArray(row.secret_env_vars_json);
   const configuredSecrets = secretNames.map((name) => ({
     name,
@@ -180,13 +213,16 @@ async function recordAdminAudit(
 
 export async function getIntegrationsOverview(
   db: YmgAsyncDb,
-  env: AdapterCredentialsEnv
+  env: AdapterCredentialsEnv,
+  baseUrl = 'https://yourmarketgateway.com'
 ): Promise<{
   providers: ProviderConnectionRecord[];
   brokerApiDiscovery: BrokerApiDiscoveryRecord[];
   syncRuns: AffiliateSyncRunRecord[];
   webhookEvents: AffiliateWebhookEventRecord[];
   externalTokens: ExternalApiTokenSummary[];
+  cellxpertBrokers: CellxpertBrokerOverviewItem[];
+  availableBrokers: Array<{ slug: string; name: string }>;
 }> {
   const rawProviders = await db.all<ProviderConnectionRecord>(
     `SELECT apc.*, b.slug AS broker_slug, b.name AS broker_name
@@ -252,12 +288,19 @@ export async function getIntegrationsOverview(
     created_at: t.created_at,
   }));
 
+  const cellxpertBrokers = await listCellxpertBrokerConfigs(db, env, baseUrl);
+  const availableBrokers = await db.all<{ slug: string; name: string }>(
+    'SELECT slug, name FROM brokers ORDER BY name ASC'
+  );
+
   return {
     providers,
     brokerApiDiscovery,
     syncRuns,
     webhookEvents,
     externalTokens,
+    cellxpertBrokers,
+    availableBrokers,
   };
 }
 
@@ -871,7 +914,9 @@ export async function runScheduledIntegrationsSync(
 }> {
   const providers = await db.all<ProviderConnectionRecord>(
     `SELECT * FROM affiliate_provider_connections
-     WHERE enabled = 1 AND adapter_type NOT IN ('webhook', 'csv_import', 'email_derived')
+     WHERE enabled = 1
+       AND adapter_type NOT IN ('webhook', 'csv_import', 'email_derived')
+       AND provider_key NOT LIKE 'cellxpert:%'
      ORDER BY id ASC`
   );
 
@@ -1237,6 +1282,7 @@ export async function getUnifiedCommercialReport(
         b.slug AS broker_slug,
         b.name AS broker_name,
         apm.metric_date,
+        apm.source_type,
         apm.reporting_currency,
         apm.clicks,
         apm.registrations,

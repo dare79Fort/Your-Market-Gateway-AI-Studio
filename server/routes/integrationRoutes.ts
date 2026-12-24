@@ -27,11 +27,16 @@ import {
   updateBrokerApiDiscovery,
   updateProviderConnection,
 } from '../../shared/integrations/integrationService.ts';
+import {
+  ingestCellxpertPostback,
+  listCellxpertBrokerConfigs,
+  upsertCellxpertBrokerConfig,
+} from '../../shared/integrations/cellxpertPostback.ts';
 import type { AdapterCredentialsEnv } from '../../shared/integrations/types.ts';
 import { BASELINE_USD_RATES } from '../../shared/tools/instruments.ts';
 
 function readProcessEnv(): AdapterCredentialsEnv {
-  return {
+  const out: AdapterCredentialsEnv = {
     IMPACT_ACCOUNT_SID: process.env.IMPACT_ACCOUNT_SID,
     IMPACT_AUTH_TOKEN: process.env.IMPACT_AUTH_TOKEN,
     CELLXPERT_API_KEY: process.env.CELLXPERT_API_KEY,
@@ -46,10 +51,17 @@ function readProcessEnv(): AdapterCredentialsEnv {
     YMG_WEBHOOK_SECRET_IMPACT: process.env.YMG_WEBHOOK_SECRET_IMPACT,
     YMG_WEBHOOK_SECRET_XM: process.env.YMG_WEBHOOK_SECRET_XM,
     YMG_WEBHOOK_SECRET_BLACKBULL: process.env.YMG_WEBHOOK_SECRET_BLACKBULL,
+    YMG_POSTBACK_ID_HASH_SECRET: process.env.YMG_POSTBACK_ID_HASH_SECRET,
     YMG_ALLOW_MOCK_IMPACT: process.env.YMG_ALLOW_MOCK_IMPACT,
     YMG_ALLOW_MOCK_INTEGRATIONS: process.env.YMG_ALLOW_MOCK_INTEGRATIONS,
     NODE_ENV: process.env.NODE_ENV,
   };
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.startsWith('YMG_CELLXPERT_POSTBACK_TOKEN_') && typeof v === 'string') {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 function safeAsync(
@@ -182,14 +194,110 @@ export function createIntegrationRouter(db: Database.Database): Router {
   );
 
   // =========================================================================
+  // 2B. UNIVERSAL CELLXPERT S2S POSTBACKS (/api/integrations/postbacks/cellxpert/:brokerSlug)
+  // =========================================================================
+  router.all(
+    '/api/integrations/postbacks/cellxpert/:brokerSlug',
+    express.urlencoded({ extended: false, limit: '64kb' }),
+    express.json({ limit: '64kb' }),
+    safeAsync(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+      res.setHeader('Referrer-Policy', 'no-referrer');
+
+      const method = req.method.toUpperCase();
+      if (method !== 'GET' && method !== 'POST') {
+        res.status(405).json({ error: 'Method not allowed. Use GET or POST.' });
+        return;
+      }
+
+      const params: Record<string, string> = {};
+      for (const [k, v] of Object.entries(req.query || {})) {
+        if (typeof v === 'string') {
+          params[k] = v;
+        } else if (Array.isArray(v) && typeof v[0] === 'string') {
+          params[k] = v[0];
+        }
+      }
+      if (method === 'POST' && req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+        for (const [k, v] of Object.entries(req.body as Record<string, unknown>)) {
+          if (v !== null && v !== undefined && typeof v !== 'object') {
+            params[k] = String(v);
+          }
+        }
+      }
+
+      const forwarded = req.header('X-Forwarded-For');
+      const sourceIp =
+        req.header('CF-Connecting-IP') ||
+        (forwarded ? forwarded.split(',')[0].trim() : null) ||
+        req.ip ||
+        null;
+
+      const result = await ingestCellxpertPostback(
+        asyncDb,
+        {
+          method,
+          brokerSlug: req.params.brokerSlug,
+          params,
+          headers: {
+            postbackToken: req.header('X-YMG-Postback-Token') || null,
+            authorization: req.header('Authorization') || null,
+            sourceIp,
+          },
+        },
+        readProcessEnv()
+      );
+      res.status(result.status).json(result.body);
+    })
+  );
+
+  // =========================================================================
   // 3. ADMIN AFFILIATE INTEGRATIONS & UNIFIED REPORTS (/api/admin/...)
   // =========================================================================
   router.get(
     '/api/admin/integrations/overview',
     requireAuth,
-    safeAsync(async (_req, res) => {
-      const overview = await getIntegrationsOverview(asyncDb, readProcessEnv());
+    safeAsync(async (req, res) => {
+      const baseUrl =
+        process.env.APP_URL ||
+        `${req.protocol || 'https'}://${req.get('host') || 'yourmarketgateway.com'}`;
+      const overview = await getIntegrationsOverview(asyncDb, readProcessEnv(), baseUrl);
       res.json(overview);
+    })
+  );
+
+  router.get(
+    '/api/admin/integrations/cellxpert',
+    requireAuth,
+    safeAsync(async (req, res) => {
+      const baseUrl =
+        process.env.APP_URL ||
+        `${req.protocol || 'https'}://${req.get('host') || 'yourmarketgateway.com'}`;
+      const brokers = await listCellxpertBrokerConfigs(asyncDb, readProcessEnv(), baseUrl);
+      res.json({ brokers });
+    })
+  );
+
+  router.put(
+    '/api/admin/integrations/cellxpert/:brokerSlug',
+    requireAuth,
+    requireRole('super_admin', 'commercial'),
+    safeAsync(async (req, res) => {
+      const actor = { email: req.admin!.email, role: req.admin!.role };
+      const baseUrl =
+        process.env.APP_URL ||
+        `${req.protocol || 'https'}://${req.get('host') || 'yourmarketgateway.com'}`;
+      const result = await upsertCellxpertBrokerConfig(
+        asyncDb,
+        actor,
+        req.params.brokerSlug,
+        req.body,
+        readProcessEnv(),
+        baseUrl
+      );
+      res.status(result.status).json(result.body);
     })
   );
 

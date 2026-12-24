@@ -183,9 +183,98 @@ export interface AdapterCredentialsEnv {
   YMG_WEBHOOK_SECRET_IMPACT?: string;
   YMG_WEBHOOK_SECRET_XM?: string;
   YMG_WEBHOOK_SECRET_BLACKBULL?: string;
+  /** Persistent server-side secret solely for HMAC-SHA256 hashing of pseudonymous client IDs. */
+  YMG_POSTBACK_ID_HASH_SECRET?: string;
+  /** Broker-specific Cellxpert S2S postback authentication tokens (and optional _PREVIOUS rotation tokens). */
+  YMG_CELLXPERT_POSTBACK_TOKEN_BLACKBULL?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_BLACKBULL_PREVIOUS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_BLACKBULL_MARKETS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_BLACKBULL_MARKETS_PREVIOUS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_TICKMILL?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_TICKMILL_PREVIOUS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_VANTAGE_FX?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_VANTAGE_FX_PREVIOUS?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_EIGHTCAP?: string;
+  YMG_CELLXPERT_POSTBACK_TOKEN_EIGHTCAP_PREVIOUS?: string;
   YMG_ALLOW_MOCK_IMPACT?: string;
   YMG_ALLOW_MOCK_INTEGRATIONS?: string;
   NODE_ENV?: string;
+  /** Allow dynamic broker-scoped Cloudflare Worker secrets (YMG_CELLXPERT_POSTBACK_TOKEN_<BROKER>). */
+  [key: string]: string | undefined;
+}
+
+export type CellxpertPostbackEventType =
+  | 'lead'
+  | 'registration'
+  | 'ftd'
+  | 'qualified_cpa'
+  | 'commission';
+
+export type CellxpertCommissionModel =
+  | 'cpa_only'
+  | 'cpa_plus_sub_affiliate'
+  | 'revshare_only'
+  | 'hybrid';
+
+export type CellxpertCommissionEventMode =
+  | 'audit_only'
+  | 'revshare'
+  | 'cpa_fallback_if_no_qualified_cpa';
+
+export interface CellxpertBrokerPostbackConfig {
+  kind: 'cellxpert_postback';
+  brokerSlug: string;
+  affiliateId: string;
+  settlementCurrency: string | null;
+  currencyConfirmed: boolean;
+  commissionModel: CellxpertCommissionModel;
+  subAffiliateRatePercent: number | null;
+  commissionEventMode: CellxpertCommissionEventMode;
+  qualifiedCpaRecognizeEarnings: boolean;
+  requireTransactionIdForCommission: boolean;
+  enabledEvents: Record<CellxpertPostbackEventType, boolean>;
+  allowedHttpMethods: Array<'GET' | 'POST'>;
+  allowedSourceIps: string[];
+  reconciliationMode: 'postback_indicative_reconcile_statements' | 'postback_primary';
+  notes: string;
+}
+
+export interface CellxpertPostbackUrlTemplate {
+  event: CellxpertPostbackEventType;
+  label: string;
+  enabled: boolean;
+  accountingEffect: string;
+  urlTemplate: string;
+}
+
+export interface CellxpertBrokerOverviewItem {
+  providerKey: string;
+  brokerSlug: string;
+  brokerName: string;
+  enabled: boolean;
+  connectionStatus: ProviderConnectionStatus;
+  config: CellxpertBrokerPostbackConfig;
+  secrets: {
+    authTokenEnvVar: string;
+    authTokenPreviousEnvVar: string;
+    authTokenConfigured: boolean;
+    authTokenPreviousConfigured: boolean;
+    idHashSecretEnvVar: string;
+    idHashSecretConfigured: boolean;
+    liveReady: boolean;
+  };
+  endpointPath: string;
+  templates: CellxpertPostbackUrlTemplate[];
+  eventStats: {
+    totalProcessed: number;
+    leadCount: number;
+    registrationCount: number;
+    ftdCount: number;
+    qualifiedCpaCount: number;
+    commissionAuditCount: number;
+    rejectedCount: number;
+    lastReceivedAt: string | null;
+  };
 }
 
 export interface AdapterTestResult {
@@ -262,6 +351,12 @@ export interface UnifiedCommercialReport {
   conversionMethodologyNote: string;
   fxRatesUsed: Record<string, number> | null;
   includesSimulated: boolean;
+  reconciliation: {
+    precedenceRule: string;
+    suppressedOverlappingWebhookRows: number;
+    reconciledBrokerDates: number;
+    indicativeWebhookRowsIncluded: number;
+  };
   summary: {
     connectedProvidersCount: number;
     brokersWithDataCount: number;

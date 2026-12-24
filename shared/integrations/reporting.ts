@@ -16,6 +16,7 @@ export interface RawMetricRow {
   broker_slug: string;
   broker_name: string;
   metric_date: string;
+  source_type?: 'api' | 'webhook' | 'csv' | 'email' | 'manual';
   reporting_currency: string;
   clicks: number | null;
   registrations: number | null;
@@ -69,7 +70,22 @@ function accumulateCurrencyMap(
     paid_commission: number | null;
   }
 ) {
-  const code = (currency || 'USD').toUpperCase();
+  // Skip rows with no monetary data (e.g., registration/FTD counts or unconfirmed-currency events)
+  // so they never fabricate currency buckets, while preserving genuine 0.00 values.
+  if (
+    row.cpa_commission === null &&
+    row.revshare_commission === null &&
+    row.pending_commission === null &&
+    row.approved_commission === null &&
+    row.paid_commission === null
+  ) {
+    return;
+  }
+
+  const code = (currency || '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) {
+    return;
+  }
   const existing = map.get(code) || {
     currency: code,
     cpaCommission: null,
@@ -219,7 +235,32 @@ export function buildUnifiedCommercialReport(params: {
 
   const groupMonthly = params.range.preset === 'annual';
 
+  // Authoritative reconciliation safeguard:
+  // If a broker has authoritative API/CSV/email statement records on a given metric_date,
+  // suppress overlapping real-time webhook/postback rows for that same (broker_id, metric_date)
+  // so indicative postbacks and reconciled statements are never double-counted.
+  const authoritativeBrokerDates = new Set<string>();
   for (const row of params.metrics) {
+    if (row.source_type === 'api' || row.source_type === 'csv' || row.source_type === 'email') {
+      authoritativeBrokerDates.add(`${row.broker_id}:${row.metric_date}`);
+    }
+  }
+
+  let suppressedOverlappingWebhookRows = 0;
+  let indicativeWebhookRowsIncluded = 0;
+  const reconciledBrokerDateKeys = new Set<string>();
+
+  for (const row of params.metrics) {
+    const brokerDateKey = `${row.broker_id}:${row.metric_date}`;
+    if (row.source_type === 'webhook') {
+      if (authoritativeBrokerDates.has(brokerDateKey)) {
+        suppressedOverlappingWebhookRows++;
+        reconciledBrokerDateKeys.add(brokerDateKey);
+        continue;
+      }
+      indicativeWebhookRowsIncluded++;
+    }
+
     totalClicks = addNullableInt(totalClicks, row.clicks);
     totalRegs = addNullableInt(totalRegs, row.registrations);
     totalConvs = addNullableInt(totalConvs, row.qualified_conversions);
@@ -377,6 +418,13 @@ export function buildUnifiedCommercialReport(params: {
       : 'All financial figures are displayed strictly in their original provider-reported currencies. No FX conversion has been applied.',
     fxRatesUsed: fxRates,
     includesSimulated: Boolean(params.includesSimulated),
+    reconciliation: {
+      precedenceRule:
+        'Authoritative API, CSV, and email statements take precedence over indicative S2S postbacks on matching broker dates to prevent double counting. Pending commissions represent indicative/unsettled earnings; Approved and Paid reflect confirmed settlements.',
+      suppressedOverlappingWebhookRows,
+      reconciledBrokerDates: reconciledBrokerDateKeys.size,
+      indicativeWebhookRowsIncluded,
+    },
     summary: {
       connectedProvidersCount: params.connectedProvidersCount,
       brokersWithDataCount: brokers.length,

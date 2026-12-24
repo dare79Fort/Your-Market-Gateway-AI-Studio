@@ -161,11 +161,28 @@ export function UnifiedCommercialReportsPanel({ adminToken, brokers, onNotify }:
         <>
           <div className="bg-[#FAF9F7] border border-[#E6E2DA] px-3.5 py-2.5 text-xs text-[#4A5568] flex items-start gap-2">
             <Info className="w-4 h-4 text-[#1A4B84] shrink-0 mt-0.5" />
-            <div>
-              <span className="font-mono text-[#0F1B2D]">
-                Window: {report.range.startDate} → {report.range.endDate}
-              </span>{' '}
-              · {report.conversionMethodologyNote}
+            <div className="space-y-1">
+              <div>
+                <span className="font-mono text-[#0F1B2D]">
+                  Window: {report.range.startDate} → {report.range.endDate}
+                </span>{' '}
+                · {report.conversionMethodologyNote}
+              </div>
+              {report.reconciliation && (
+                <div className="text-[11px] text-[#2C3545]">
+                  <span className="font-mono uppercase text-[10px] text-[#0F1B2D] font-semibold">
+                    Source Reconciliation:
+                  </span>{' '}
+                  {report.reconciliation.precedenceRule}
+                  {report.reconciliation.suppressedOverlappingWebhookRows > 0 && (
+                    <span className="ml-1.5 font-mono text-[#146C43]">
+                      ({report.reconciliation.suppressedOverlappingWebhookRows} overlapping postback row
+                      {report.reconciliation.suppressedOverlappingWebhookRows === 1 ? '' : 's'} automatically
+                      suppressed in favour of authoritative statements)
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -216,9 +233,9 @@ export function UnifiedCommercialReportsPanel({ adminToken, brokers, onNotify }:
                       <th className="py-2 pr-3">Currency</th>
                       <th className="py-2 pr-3">CPA</th>
                       <th className="py-2 pr-3">Rev-Share</th>
-                      <th className="py-2 pr-3">Pending</th>
+                      <th className="py-2 pr-3">Pending (Indicative)</th>
                       <th className="py-2 pr-3">Approved</th>
-                      <th className="py-2">Paid</th>
+                      <th className="py-2">Paid (Settled)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EEEAE2] font-mono tabular-nums">

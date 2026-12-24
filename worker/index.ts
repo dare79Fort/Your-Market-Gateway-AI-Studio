@@ -2,6 +2,7 @@ import { createD1Adapter, type WorkerEnv } from './db.ts';
 import { handlePublicRequest } from './publicApi.ts';
 import { handleAdminRequest } from './adminApi.ts';
 import {
+  handleCellxpertPostbackRequest,
   handleExternalApiRequest,
   handleWebhookRequest,
   handleWorkerScheduledSync,
@@ -63,6 +64,9 @@ export default {
         } else if (pathname.startsWith('/api/integrations/webhooks/')) {
           const whRes = await handleWebhookRequest(request, url, db, env);
           if (whRes) return whRes;
+        } else if (pathname.startsWith('/api/integrations/postbacks/')) {
+          const pbRes = await handleCellxpertPostbackRequest(request, url, db, env);
+          if (pbRes) return pbRes;
         } else if (pathname.startsWith('/api/admin')) {
           const adminRes = await handleAdminRequest(request, url, db, env);
           if (adminRes) {

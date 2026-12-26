@@ -28,6 +28,7 @@ import { CommercialSettingsDiagnosticsPanel } from '../components/admin/Commerci
 import { AffiliateIntegrationsPanel } from '../components/admin/AffiliateIntegrationsPanel';
 import { UnifiedCommercialReportsPanel } from '../components/admin/UnifiedCommercialReportsPanel';
 import { WebsiteAnalyticsPanel } from '../components/admin/WebsiteAnalyticsPanel';
+import { EnhancedEvidenceQueuePanel } from '../components/admin/EnhancedEvidenceQueuePanel';
 
 type AdminTab =
   | 'overview'
@@ -87,6 +88,14 @@ export function AdminDashboardPage() {
 
   // Console state
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [evidenceInitialSubTab, setEvidenceInitialSubTab] = useState<
+    'queue' | 'events' | 'proposals' | 'policies' | 'audit' | 'primary_log'
+  >('queue');
+  const [pendingBrokerNav, setPendingBrokerNav] = useState<{
+    brokerId: number;
+    subView: 'jurisdictions';
+    jurisdictionId?: number | null;
+  } | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [loadingData, setLoadingData] = useState(false);
 
@@ -96,7 +105,6 @@ export function AdminDashboardPage() {
   const [entities, setEntities] = useState<any[]>([]);
   const [jurisdictions, setJurisdictions] = useState<any[]>([]);
   const [regulators, setRegulators] = useState<any[]>([]);
-  const [evidence, setEvidence] = useState<any[]>([]);
   const [affiliates, setAffiliates] = useState<{ programmes: any[]; links: any[] } | null>(null);
   const [activation, setActivation] = useState<any>(null);
   const [commercialLoadError, setCommercialLoadError] = useState<string | null>(null);
@@ -136,16 +144,6 @@ export function AdminDashboardPage() {
     local_currency: 'EUR',
     research_status: 'discovered',
     publication_status: 'draft',
-  });
-  const [newEvidence, setNewEvidence] = useState({
-    entity_type: 'broker_licence',
-    broker_id: '',
-    jurisdiction_id: '',
-    source_url: 'https://',
-    source_organisation: '',
-    verified_fact: '',
-    verification_date: new Date().toISOString().slice(0, 10),
-    evidence_status: 'verified',
   });
   const [newArticle, setNewArticle] = useState({
     title: '',
@@ -236,12 +234,10 @@ export function AdminDashboardPage() {
           const jRes = await apiGet<{ jurisdictions?: any[] }>('/api/admin/jurisdictions', adminToken);
           setJurisdictions(asArray(jRes?.jurisdictions));
         } else if (tab === 'evidence') {
-          const [evRes, bRes, jRes] = await Promise.all([
-            apiGet<{ evidence?: any[] }>('/api/admin/evidence', adminToken),
+          const [bRes, jRes] = await Promise.all([
             apiGet<{ brokers?: any[] }>('/api/admin/brokers', adminToken),
             apiGet<{ jurisdictions?: any[] }>('/api/admin/jurisdictions', adminToken),
           ]);
-          setEvidence(asArray(evRes?.evidence));
           setBrokers(asArray(bRes?.brokers));
           setJurisdictions(asArray(jRes?.jurisdictions));
         } else if (tab === 'commercial') {
@@ -1215,155 +1211,20 @@ export function AdminDashboardPage() {
             </div>
           )}
 
-          {/* 4. EVIDENCE QUEUE */}
-          {activeTab === 'evidence' && (
-            <div className="space-y-6">
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await apiSend(
-                      '/api/admin/evidence',
-                      'POST',
-                      {
-                        ...newEvidence,
-                        broker_id: newEvidence.broker_id ? Number(newEvidence.broker_id) : null,
-                        jurisdiction_id: newEvidence.jurisdiction_id ? Number(newEvidence.jurisdiction_id) : null,
-                      },
-                      adminToken
-                    );
-                    notify('ok', 'Primary evidence record logged.');
-                    setNewEvidence({
-                      entity_type: 'broker_licence',
-                      broker_id: '',
-                      jurisdiction_id: '',
-                      source_url: 'https://',
-                      source_organisation: '',
-                      verified_fact: '',
-                      verification_date: new Date().toISOString().slice(0, 10),
-                      evidence_status: 'verified',
-                    });
-                    loadTab('evidence');
-                  } catch (err: any) {
-                    notify('err', err.message);
-                  }
-                }}
-                className="bg-white border border-[#E6E2DA] p-6 space-y-3"
-              >
-                <h2 className="font-serif text-xl text-[#0F1B2D]">Record Primary Evidence</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <select
-                    value={newEvidence.broker_id}
-                    onChange={(e) => setNewEvidence({ ...newEvidence, broker_id: e.target.value })}
-                    className="border border-[#D7D2C8] bg-white px-3 py-1.5 text-sm"
-                  >
-                    <option value="">Broker (optional)</option>
-                    {brokers.map((b) => (
-                      <option key={b.id} value={b.id}>{b.name}</option>
-                    ))}
-                  </select>
-                  <select
-                    value={newEvidence.jurisdiction_id}
-                    onChange={(e) => setNewEvidence({ ...newEvidence, jurisdiction_id: e.target.value })}
-                    className="border border-[#D7D2C8] bg-white px-3 py-1.5 text-sm"
-                  >
-                    <option value="">Jurisdiction (optional)</option>
-                    {jurisdictions.map((j) => (
-                      <option key={j.id} value={j.id}>{j.name}</option>
-                    ))}
-                  </select>
-                  <input
-                    type="date"
-                    required
-                    value={newEvidence.verification_date}
-                    onChange={(e) => setNewEvidence({ ...newEvidence, verification_date: e.target.value })}
-                    className="border border-[#D7D2C8] px-3 py-1.5 text-sm font-mono"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Source Organisation (e.g. Financial Conduct Authority)"
-                    value={newEvidence.source_organisation}
-                    onChange={(e) => setNewEvidence({ ...newEvidence, source_organisation: e.target.value })}
-                    className="border border-[#D7D2C8] px-3 py-1.5 text-sm"
-                  />
-                  <input
-                    type="url"
-                    required
-                    placeholder="https://register.fca.org.uk/..."
-                    value={newEvidence.source_url}
-                    onChange={(e) => setNewEvidence({ ...newEvidence, source_url: e.target.value })}
-                    className="border border-[#D7D2C8] px-3 py-1.5 text-sm"
-                  />
-                </div>
-                <textarea
-                  required
-                  minLength={5}
-                  rows={2}
-                  placeholder="Exact verified fact observed on authoritative source..."
-                  value={newEvidence.verified_fact}
-                  onChange={(e) => setNewEvidence({ ...newEvidence, verified_fact: e.target.value })}
-                  className="w-full border border-[#D7D2C8] px-3 py-1.5 text-sm"
-                />
-                <button
-                  type="submit"
-                  className="bg-[#0F1B2D] text-white px-4 py-2 text-xs font-mono uppercase tracking-wider hover:bg-[#1A4B84] cursor-pointer"
-                >
-                  Save Evidence Record
-                </button>
-              </form>
-
-              <div className="bg-white border border-[#E6E2DA] p-6">
-                <h3 className="font-serif text-lg text-[#0F1B2D] mb-4">Evidence Provenance Log ({evidence.length})</h3>
-                <div className="divide-y divide-[#EEEAE2]">
-                  {evidence.map((ev) => (
-                    <div key={ev.id} className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs">
-                      <div className="space-y-1">
-                        <p className="font-mono text-[#5B6472]">
-                          {ev.source_organisation} · {ev.verification_date}
-                          {ev.broker_name ? ` · ${ev.broker_name}` : ''}
-                          {ev.jurisdiction_name ? ` · ${ev.jurisdiction_name}` : ''}
-                        </p>
-                        <p className="text-sm text-[#0F1B2D]">{ev.verified_fact}</p>
-                        <a
-                          href={ev.source_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[#1A4B84] underline break-all"
-                        >
-                          {ev.source_url}
-                        </a>
-                      </div>
-                      <select
-                        value={ev.evidence_status}
-                        onChange={async (e) => {
-                          try {
-                            await apiSend(
-                              `/api/admin/evidence/${ev.id}`,
-                              'PATCH',
-                              { evidence_status: e.target.value },
-                              adminToken
-                            );
-                            notify('ok', 'Evidence status updated.');
-                            loadTab('evidence');
-                          } catch (err: any) {
-                            notify('err', err.message);
-                          }
-                        }}
-                        className="border border-[#D7D2C8] bg-white px-2 py-1 text-xs shrink-0"
-                      >
-                        <option value="verified">verified</option>
-                        <option value="unverified">unverified</option>
-                        <option value="conflicting">conflicting</option>
-                        <option value="expired">expired</option>
-                      </select>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          {/* 4. ENHANCED EVIDENCE QUEUE, FRESHNESS & GRANULAR RESEARCH GOVERNANCE (Phase 4B.7) */}
+          {activeTab === 'evidence' && adminToken && (
+            <EnhancedEvidenceQueuePanel
+              adminToken={adminToken}
+              adminRole={adminUser.role}
+              brokers={brokers}
+              jurisdictions={jurisdictions}
+              initialSubTab={evidenceInitialSubTab}
+              onNotify={notify}
+              onOpenBrokerJurisdictions={(brokerId, jurisdictionId) => {
+                setPendingBrokerNav({ brokerId, subView: 'jurisdictions', jurisdictionId: jurisdictionId ?? null });
+                setActiveTab('partnerships');
+              }}
+            />
           )}
 
           {/* 4B. AFFILIATE INTEGRATIONS & EXTERNAL ASSISTANT API */}
@@ -1887,6 +1748,14 @@ export function AdminDashboardPage() {
             <PartnershipManagementPanel
               adminToken={adminToken}
               adminRole={adminUser.role}
+              initialBrokerId={pendingBrokerNav?.brokerId ?? null}
+              initialBrokerSubView={pendingBrokerNav?.subView}
+              initialJurisdictionId={pendingBrokerNav?.jurisdictionId ?? null}
+              onConsumedNavigation={() => setPendingBrokerNav(null)}
+              onOpenEvidenceProposals={() => {
+                setEvidenceInitialSubTab('proposals');
+                setActiveTab('evidence');
+              }}
               onNotify={(type, text) => setBanner({ type, text })}
             />
           )}

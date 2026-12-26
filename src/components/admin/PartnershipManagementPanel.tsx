@@ -59,12 +59,17 @@ import {
   sortPartnershipDirectoryRows,
   type DirectorySortColumn,
 } from '../../../shared/partnerships/sorting';
-import { PartnershipBrokerDetail } from './PartnershipBrokerDetail';
+import { PartnershipBrokerDetail, type BrokerDossierSubView } from './PartnershipBrokerDetail';
 
 interface Props {
   adminToken: string;
   adminRole: string;
   onNotify: (type: 'ok' | 'err', text: string) => void;
+  initialBrokerId?: number | null;
+  initialBrokerSubView?: BrokerDossierSubView;
+  initialJurisdictionId?: number | null;
+  onConsumedNavigation?: () => void;
+  onOpenEvidenceProposals?: () => void;
 }
 
 type SubTab = 'directory' | 'networks' | 'profiles' | 'queue';
@@ -142,10 +147,30 @@ function simpleStatusBadgeClass(status: SimplePartnershipStatus): string {
   }
 }
 
-export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: Props) {
+export function PartnershipManagementPanel({
+  adminToken,
+  adminRole,
+  onNotify,
+  initialBrokerId,
+  initialBrokerSubView,
+  initialJurisdictionId,
+  onConsumedNavigation,
+  onOpenEvidenceProposals,
+}: Props) {
   const [subTab, setSubTab] = useState<SubTab>('directory');
-  const [selectedBrokerId, setSelectedBrokerId] = useState<number | null>(null);
+  const [selectedBrokerId, setSelectedBrokerId] = useState<number | null>(initialBrokerId ?? null);
+  const [detailInitialSubView, setDetailInitialSubView] = useState<BrokerDossierSubView | undefined>(initialBrokerSubView);
+  const [detailInitialJurisdictionId, setDetailInitialJurisdictionId] = useState<number | null>(initialJurisdictionId ?? null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (typeof initialBrokerId === 'number' && initialBrokerId > 0) {
+      setSelectedBrokerId(initialBrokerId);
+      setDetailInitialSubView(initialBrokerSubView || 'jurisdictions');
+      setDetailInitialJurisdictionId(initialJurisdictionId ?? null);
+      onConsumedNavigation?.();
+    }
+  }, [initialBrokerId, initialBrokerSubView, initialJurisdictionId, onConsumedNavigation]);
 
   // Dashboard state
   const [globalCommercialActive, setGlobalCommercialActive] = useState(false);
@@ -638,11 +663,16 @@ export function PartnershipManagementPanel({ adminToken, adminRole, onNotify }: 
         brokerId={selectedBrokerId}
         adminToken={adminToken}
         adminRole={adminRole}
+        initialSubView={detailInitialSubView}
+        initialJurisdictionId={detailInitialJurisdictionId}
         onBack={() => {
           setSelectedBrokerId(null);
+          setDetailInitialSubView(undefined);
+          setDetailInitialJurisdictionId(null);
           loadDirectory();
         }}
         onNotify={onNotify}
+        onOpenEvidenceProposals={onOpenEvidenceProposals}
       />
     );
   }

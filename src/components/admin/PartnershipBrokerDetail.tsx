@@ -49,13 +49,19 @@ import {
   type SimplePartnershipStatus,
 } from '../../../shared/partnerships/types';
 import { ApplyPartnershipModal } from './ApplyPartnershipModal';
+import { BrokerJurisdictionEligibilityTab } from './BrokerJurisdictionEligibilityTab';
+
+export type BrokerDossierSubView = 'overview' | 'jurisdictions' | 'application' | 'lifecycle' | 'edit';
 
 interface Props {
   brokerId: number;
   adminToken: string;
   adminRole: string;
+  initialSubView?: BrokerDossierSubView;
+  initialJurisdictionId?: number | null;
   onBack: () => void;
   onNotify: (type: 'ok' | 'err', text: string) => void;
+  onOpenEvidenceProposals?: () => void;
 }
 
 interface DossierResponse {
@@ -168,11 +174,26 @@ function eligibilityTone(status: string): string {
   return 'text-[#475569] bg-[#F8FAFC] border-[#E2E8F0]';
 }
 
-export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBack, onNotify }: Props) {
+export function PartnershipBrokerDetail({
+  brokerId,
+  adminToken,
+  adminRole,
+  initialSubView,
+  initialJurisdictionId,
+  onBack,
+  onNotify,
+  onOpenEvidenceProposals,
+}: Props) {
   const [dossier, setDossier] = useState<DossierResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [subView, setSubView] = useState<'overview' | 'application' | 'lifecycle' | 'edit'>('overview');
+  const [subView, setSubView] = useState<BrokerDossierSubView>(initialSubView || 'overview');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSubView) {
+      setSubView(initialSubView);
+    }
+  }, [initialSubView, brokerId]);
 
   // Simplified direct partnership status state
   const [targetSimpleStatus, setTargetSimpleStatus] = useState<SimplePartnershipStatus>('not_applied');
@@ -722,6 +743,7 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
           {(
             [
               { id: 'overview', label: 'Intelligence & Eligibility Matrix', show: true },
+              { id: 'jurisdictions', label: 'Jurisdiction Eligibility', show: true },
               { id: 'application', label: 'Application Prep & Enquiry Email', show: Boolean(pkg) },
               { id: 'lifecycle', label: `Status & Audit (${lifecycleEvents.length})`, show: true },
               { id: 'edit', label: 'Update Research Record', show: true },
@@ -744,6 +766,19 @@ export function PartnershipBrokerDetail({ brokerId, adminToken, adminRole, onBac
             ))}
         </div>
       </div>
+
+      {/* SUBVIEW: JURISDICTION ELIGIBILITY (Phase 4B.7) */}
+      {subView === 'jurisdictions' && (
+        <BrokerJurisdictionEligibilityTab
+          brokerId={brokerId}
+          brokerName={broker.name}
+          adminToken={adminToken}
+          adminRole={adminRole}
+          initialJurisdictionId={initialJurisdictionId ?? null}
+          onNotify={onNotify}
+          onOpenEvidenceProposals={onOpenEvidenceProposals}
+        />
+      )}
 
       {/* SUBVIEW 1: INTELLIGENCE & ELIGIBILITY MATRIX */}
       {subView === 'overview' && (

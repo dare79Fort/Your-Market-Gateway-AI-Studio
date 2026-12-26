@@ -9,6 +9,7 @@ import {
 } from './integrationApi.ts';
 import { jsonResponse, withSecurityHeaders } from './http.ts';
 import { getWorkerReferenceFxRates } from './marketFeeds.ts';
+import { runEvidenceFreshnessMonitoring } from '../shared/governance/monitoring.ts';
 
 function isWorkerApiPath(pathname: string): boolean {
   return (
@@ -115,8 +116,10 @@ export default {
   },
 
   /**
-   * Cloudflare Workers Cron Trigger handler for scheduled affiliate reporting synchronisation.
-   * Free-tier friendly (runs every 6 hours per wrangler.jsonc; respects per-provider interval & backoff).
+   * Cloudflare Workers Cron Trigger handler for scheduled affiliate reporting synchronisation
+   * and daily-gated Phase 4B.7 evidence freshness & official source monitoring.
+   * Free-tier friendly: affiliate sync runs per provider interval; evidence monitoring self-gates
+   * to at most once every 24 hours with conservative batch/subrequest limits and zero authoritative mutations.
    */
   async scheduled(
     _event: { scheduledTime?: number; cron?: string },
@@ -125,9 +128,18 @@ export default {
   ): Promise<void> {
     if (!env.DB) return;
     const db = createD1Adapter(env.DB);
-    const task = handleWorkerScheduledSync(db, env).catch((err) => {
-      console.error('Scheduled affiliate sync failed:', err);
-    });
+    const task = Promise.allSettled([
+      handleWorkerScheduledSync(db, env).catch((err) => {
+        console.error('Scheduled affiliate sync failed:', err);
+      }),
+      runEvidenceFreshnessMonitoring(db, {
+        triggerType: 'scheduled',
+        enforceDailyCadence: true,
+        batchSize: 12,
+      }).catch((err) => {
+        console.error('Scheduled evidence freshness monitor failed:', err);
+      }),
+    ]);
     if (ctx?.waitUntil) {
       ctx.waitUntil(task);
     } else {

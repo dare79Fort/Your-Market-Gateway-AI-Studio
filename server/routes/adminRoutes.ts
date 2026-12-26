@@ -19,6 +19,7 @@ import {
   createPartnershipRouter,
   ensureBrokerQueuedForAffiliateResearch,
 } from './partnershipRoutes.ts';
+import { createGovernanceRouter } from './governanceRoutes.ts';
 
 function slugify(text: string): string {
   return text
@@ -314,6 +315,7 @@ export function createAdminRouter(db: Database.Database): Router {
 
   // --- ALL ROUTES BELOW REQUIRE AUTHENTICATION ---
   router.use('/api/admin', requireAuth);
+  router.use(createGovernanceRouter(db));
   router.use(createPartnershipRouter(db));
 
   // Dashboard Overview & Data Quality Metrics

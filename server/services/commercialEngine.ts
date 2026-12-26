@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { isSafeHttpUrl } from './security.ts';
 import { CORPORATE_INFO } from '../../shared/corporate.ts';
+import { isJurisdictionReferralBlocked } from '../../shared/governance/eligibilityEngine.ts';
 
 export const DEFAULT_AFFILIATE_DISCLOSURE =
   `Affiliate disclosure: ${CORPORATE_INFO.platformName} (operated by ${CORPORATE_INFO.operatorShortCitation}) may earn a referral fee if you open an account via an enabled partner link. Commercial relationships do not influence our independent research, regulatory assessments, or broker rankings.`;
@@ -330,32 +331,34 @@ export function findSafePublicReferralForBroker(
   disclosure: string | null;
   riskWarning: string | null;
 } {
-  // Respect explicit geographic, regulatory, and product restrictions for the visitor's jurisdiction
+  // Respect explicit geographic, regulatory, affiliate-promotional, and product restrictions
   if (jurisdictionId) {
     const jur = db
       .prepare('SELECT research_status FROM jurisdictions WHERE id = ?')
       .get(jurisdictionId) as { research_status: string } | undefined;
-    if (jur && jur.research_status === 'restricted') {
-      return { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null };
-    }
 
+    const cols = db.prepare('PRAGMA table_info(broker_jurisdiction_eligibility)').all() as Array<{ name: string }>;
+    const hasAffPromoCol = cols.some((c) => c.name === 'affiliate_promotion_status');
     const bje = db
       .prepare(
-        `SELECT eligibility_status, products_available_json FROM broker_jurisdiction_eligibility
+        `SELECT eligibility_status, products_available_json${hasAffPromoCol ? ', affiliate_promotion_status' : ''}
+         FROM broker_jurisdiction_eligibility
          WHERE broker_id = ? AND jurisdiction_id = ? AND customer_category = ?
          LIMIT 1`
       )
       .get(brokerId, jurisdictionId, customerCategory) as
-      | { eligibility_status: string; products_available_json: string }
+      | { eligibility_status: string; products_available_json: string; affiliate_promotion_status?: string }
       | undefined;
-    if (bje && (bje.eligibility_status === 'restricted' || bje.eligibility_status === 'prohibited')) {
+
+    const blockCheck = isJurisdictionReferralBlocked({
+      jurisdictionResearchStatus: jur?.research_status,
+      eligibilityStatus: bje?.eligibility_status,
+      affiliatePromotionStatus: bje?.affiliate_promotion_status,
+      productsAvailableJson: bje?.products_available_json,
+      productSlug,
+    });
+    if (blockCheck.blocked) {
       return { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null };
-    }
-    if (bje && productSlug) {
-      const allowedProducts = parseJsonStringArray(bje.products_available_json);
-      if (allowedProducts.length > 0 && !allowedProducts.includes(productSlug)) {
-        return { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null };
-      }
     }
   }
 

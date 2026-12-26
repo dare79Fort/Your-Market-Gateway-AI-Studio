@@ -20,6 +20,7 @@ import {
   handlePartnershipAdminRequest,
 } from './partnershipApi.ts';
 import { handleIntegrationAdminRequest } from './integrationApi.ts';
+import { handleGovernanceAdminRequest } from './governanceApi.ts';
 
 const NO_STORE = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, private',
@@ -475,6 +476,15 @@ export async function handleAdminRequest(
 
   if (method === 'GET' && pathname === '/api/admin/auth/me') {
     return adminJson({ user: admin });
+  }
+
+  // --- PHASE 4B.7 JURISDICTION ELIGIBILITY VISIBILITY, FRESHNESS & GOVERNANCE ---
+  if (
+    pathname.startsWith('/api/admin/governance') ||
+    /^\/api\/admin\/partnerships\/brokers\/\d+\/jurisdictions$/.test(pathname)
+  ) {
+    const govRes = await handleGovernanceAdminRequest(request, url, db, admin);
+    if (govRes) return govRes;
   }
 
   // --- PHASE 4A / 4B GLOBAL AFFILIATE INTELLIGENCE & PARTNERSHIP MANAGEMENT ---

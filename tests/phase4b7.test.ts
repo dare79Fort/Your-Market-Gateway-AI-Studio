@@ -568,11 +568,11 @@ test('4B7-4. Lightweight Official Source Monitoring — Conditional HTTP, Finger
   // Unavailable + unsafe redirect URLs flagged unavailable with backoff
   assert.equal(run1.sourcesUnavailable, 2);
 
-  // Run 2: change content on changedUrl; advance last_checked_at & next_check_after for healthy URLs
+  // Run 2: change content on changedUrl; advance last_checked_at past the 7d high-risk monitoring target
   // while keeping unavailableUrl inside its retry backoff window!
   db.prepare(
     `UPDATE source_monitor_state
-     SET last_checked_at = datetime('now', '-2 days'),
+     SET last_checked_at = datetime('now', '-8 days'),
          next_check_after = datetime('now', '-1 day')
      WHERE source_url IN (?, ?)`
   ).run(sharedUrl, changedUrl);

@@ -10,6 +10,7 @@ import {
   REVIEW_POLICY_KEYS,
 } from './freshness.ts';
 import { GovernanceError, type GovernanceActor } from './proposals.ts';
+import { normalizeCanonicalMonitorUrl } from './monitoring.ts';
 import type {
   EvidenceReviewPolicyRecord,
   EvidenceReviewTaskRecord,
@@ -83,6 +84,7 @@ export async function getEnhancedEvidenceQueue(
     last_checked_at: string | null;
     next_check_after: string | null;
     last_http_status: number | null;
+    content_fingerprint?: string;
     consecutive_failures: number;
     last_error: string;
     change_detected_at: string | null;
@@ -155,7 +157,8 @@ export async function getEnhancedEvidenceQueue(
       approachingWindowDays: policy.approaching_window_days,
       nowDate: today,
     });
-    const mon = monitorByUrl.get(ev.source_url);
+    const canonicalUrl = normalizeCanonicalMonitorUrl(ev.source_url);
+    const mon = (canonicalUrl ? monitorByUrl.get(canonicalUrl) : undefined) ?? monitorByUrl.get(ev.source_url);
     const sourceHealth: SourceHealthStatus = mon?.source_health || 'unchecked';
     const priority: ReviewTaskPriority =
       sourceHealth === 'potential_change_detected' ||
@@ -246,8 +249,90 @@ export async function getEnhancedEvidenceQueue(
     return true;
   });
 
+  // Compute accurate source monitoring coverage across unique valid canonical URLs (Phase 4B.7.1)
+  const uniqueMonitorableUrls = new Set<string>();
+  let validUrlReferences = 0;
+  let invalidUrlReferences = 0;
+  for (const ev of evidenceRows) {
+    const canonical = normalizeCanonicalMonitorUrl(ev.source_url);
+    if (!canonical) {
+      invalidUrlReferences++;
+      continue;
+    }
+    validUrlReferences++;
+    uniqueMonitorableUrls.add(canonical);
+  }
+  let baselinesEstablished = 0;
+  let sourcesHealthy = 0;
+  let sourcesPotentialChange = 0;
+  let sourcesUnavailable = 0;
+  for (const url of uniqueMonitorableUrls) {
+    const st = monitorByUrl.get(url);
+    if (st?.content_fingerprint) baselinesEstablished++;
+    if (st?.source_health === 'healthy') sourcesHealthy++;
+    else if (st?.source_health === 'potential_change_detected') sourcesPotentialChange++;
+    else if (st?.source_health === 'source_unavailable') sourcesUnavailable++;
+  }
+
+  let latestRunSummary: {
+    id: number;
+    triggerType: string;
+    status: string;
+    startedAt: string;
+    completedAt: string | null;
+    batchLimit: number;
+    sourcesDue: number;
+    sourcesChecked: number;
+    sourcesDeduplicated: number;
+    baselinesCreatedInRun: number;
+    potentialChangesDetected: number;
+    sourcesUnavailable: number;
+    sourcesExcludedByCooldown: number;
+    sourcesExcludedByBackoff: number;
+    invalidUrlsExcluded: number;
+  } | null = null;
+  if (recentRuns.length > 0) {
+    const r = recentRuns.find((run) => run.status === 'completed') || recentRuns[0];
+    let parsedSummary: Record<string, unknown> = {};
+    try {
+      parsedSummary = JSON.parse(String(r.summary_json || '{}')) as Record<string, unknown>;
+    } catch {
+      parsedSummary = {};
+    }
+    latestRunSummary = {
+      id: Number(r.id),
+      triggerType: String(r.trigger_type || 'manual'),
+      status: String(r.status || 'completed'),
+      startedAt: String(r.started_at || ''),
+      completedAt: r.completed_at ? String(r.completed_at) : null,
+      batchLimit: Number(r.batch_limit ?? 12),
+      sourcesDue: Number(r.sources_due ?? 0),
+      sourcesChecked: Number(r.sources_checked ?? 0),
+      sourcesDeduplicated: Number(r.sources_deduplicated ?? 0),
+      baselinesCreatedInRun: Number(parsedSummary.baselinesCreatedInRun ?? 0),
+      potentialChangesDetected: Number(r.potential_changes_detected ?? 0),
+      sourcesUnavailable: Number(r.sources_unavailable ?? 0),
+      sourcesExcludedByCooldown: Number(parsedSummary.sourcesExcludedByCooldown ?? 0),
+      sourcesExcludedByBackoff: Number(parsedSummary.sourcesExcludedByBackoff ?? 0),
+      invalidUrlsExcluded: Number(parsedSummary.invalidUrlsExcluded ?? 0),
+    };
+  }
+
+  const monitoringCoverage = {
+    totalMonitorableSources: uniqueMonitorableUrls.size,
+    baselinesEstablished,
+    sourcesAwaitingBaseline: Math.max(0, uniqueMonitorableUrls.size - baselinesEstablished),
+    sourcesHealthy,
+    sourcesPotentialChange,
+    sourcesUnavailable,
+    duplicateUrlReferences: Math.max(0, validUrlReferences - uniqueMonitorableUrls.size),
+    invalidUrlReferences,
+    latestRun: latestRunSummary,
+  };
+
   return {
     summary,
+    monitoringCoverage,
     policies,
     evidence: filterEvidence,
     tasks: filteredTasks,

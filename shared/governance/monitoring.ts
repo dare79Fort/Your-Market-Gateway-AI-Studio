@@ -291,6 +291,27 @@ function computeBackoffIso(consecutiveFailures: number, nowMs: number): string {
   return new Date(nowMs + hours * 3_600_000).toISOString();
 }
 
+export type MonitorRiskTier = 'high' | 'medium' | 'lower';
+
+const RISK_TARGET_DAYS: Record<MonitorRiskTier, number> = {
+  high: 7,
+  medium: 14,
+  lower: 30,
+};
+
+export function classifyMonitorRiskTier(priorityRank: number): {
+  riskTier: MonitorRiskTier;
+  targetMonitorDays: number;
+} {
+  if (priorityRank <= 25) {
+    return { riskTier: 'high', targetMonitorDays: RISK_TARGET_DAYS.high };
+  }
+  if (priorityRank <= 60) {
+    return { riskTier: 'medium', targetMonitorDays: RISK_TARGET_DAYS.medium };
+  }
+  return { riskTier: 'lower', targetMonitorDays: RISK_TARGET_DAYS.lower };
+}
+
 export interface MonitoringRunOptions {
   triggerType?: 'scheduled' | 'manual';
   batchSize?: number;
@@ -298,6 +319,8 @@ export interface MonitoringRunOptions {
   skipNetworkFetch?: boolean;
   enforceDailyCadence?: boolean;
   nowDate?: string;
+  /** Optional ISO timestamp override for deterministic multi-day scheduling simulation in tests. */
+  nowIso?: string;
   fetchImpl?: MonitorFetchLike;
 }
 
@@ -307,20 +330,170 @@ export interface MonitoringRunSummary {
   skipReason?: string;
   triggerType: 'scheduled' | 'manual';
   batchLimit: number;
+  totalMonitorableSources: number;
+  baselinesEstablished: number;
+  sourcesAwaitingBaseline: number;
+  baselinesCreatedInRun: number;
   sourcesDue: number;
   sourcesChecked: number;
   sourcesDeduplicated: number;
+  sourcesExcludedByCooldown: number;
+  sourcesExcludedByBackoff: number;
+  invalidUrlsExcluded: number;
   potentialChangesDetected: number;
   sourcesUnavailable: number;
   tasksCreated: number;
   checkedUrls: string[];
 }
 
+interface CandidateSource {
+  canonicalUrl: string;
+  priorityRank: number;
+  riskTier: MonitorRiskTier;
+  targetMonitorDays: number;
+  isOverdue: boolean;
+  isApproaching: boolean;
+  primaryRecord: {
+    id: number;
+    entity_type: string;
+    broker_id: number | null;
+    jurisdiction_id: number | null;
+    source_url: string;
+    source_organisation: string;
+    verified_fact: string;
+    verification_date: string;
+    evidence_status: string;
+  };
+  categoryKey: string;
+  nextReviewDate: string | null;
+  linkedRecordIds: number[];
+  hasBaseline: boolean;
+  isFailingRetry: boolean;
+  lastCheckedMs: number | null;
+  consecutiveFailures: number;
+  stalenessRatio: number;
+}
+
+function selectFairRotationBatch(candidates: CandidateSource[], batchLimit: number): CandidateSource[] {
+  if (candidates.length <= batchLimit) {
+    // Still sort deterministically for predictable execution order
+    return [...candidates].sort((a, b) => {
+      if (a.isFailingRetry !== b.isFailingRetry) return a.isFailingRetry ? 1 : -1;
+      if (a.hasBaseline !== b.hasBaseline) return a.hasBaseline ? 1 : -1;
+      if (b.stalenessRatio !== a.stalenessRatio) return b.stalenessRatio - a.stalenessRatio;
+      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+      return a.canonicalUrl.localeCompare(b.canonicalUrl);
+    });
+  }
+
+  // Tier 0: Previously baselined HIGH-RISK sources that have reached/exceeded their ~7d indicative target.
+  // Prevents newly added sources or retrying failures from indefinitely deferring high-risk regulatory/active-affiliate sources.
+  const overdueHighRisk = candidates
+    .filter((c) => c.hasBaseline && !c.isFailingRetry && c.riskTier === 'high' && c.stalenessRatio >= 1.0)
+    .sort((a, b) => {
+      if (b.stalenessRatio !== a.stalenessRatio) return b.stalenessRatio - a.stalenessRatio;
+      const aTime = a.lastCheckedMs ?? 0;
+      const bTime = b.lastCheckedMs ?? 0;
+      if (aTime !== bTime) return aTime - bTime;
+      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+      return a.canonicalUrl.localeCompare(b.canonicalUrl);
+    });
+
+  // Tier 1: Healthy unbaselined sources awaiting initial fingerprint capture (highest risk first).
+  const unbaselinedHealthy = candidates
+    .filter((c) => !c.hasBaseline && !c.isFailingRetry)
+    .sort((a, b) => {
+      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+      const dateCmp = (a.primaryRecord.verification_date || '').localeCompare(
+        b.primaryRecord.verification_date || ''
+      );
+      if (dateCmp !== 0) return dateCmp;
+      return a.canonicalUrl.localeCompare(b.canonicalUrl);
+    });
+
+  // Tier 2: All remaining healthy baselined sources across ALL risk tiers rotated by risk-weighted staleness
+  // and least-recently-checked. Because stalenessRatio = ageHours / targetHours (7d / 14d / 30d),
+  // higher-risk sources rotate ~2x-4x more often while medium/lower-risk sources can never starve.
+  const baselinedRotation = candidates
+    .filter((c) => c.hasBaseline && !c.isFailingRetry)
+    .sort((a, b) => {
+      const aDue = a.stalenessRatio >= 1.0 ? 1 : 0;
+      const bDue = b.stalenessRatio >= 1.0 ? 1 : 0;
+      if (aDue !== bDue) return bDue - aDue;
+      // Quantize staleness ratio to 4 decimals so near-identical ratios fall through cleanly to least-recently-checked
+      const aRatio = Math.round(a.stalenessRatio * 10_000);
+      const bRatio = Math.round(b.stalenessRatio * 10_000);
+      if (aRatio !== bRatio) return bRatio - aRatio;
+      const aTime = a.lastCheckedMs ?? 0;
+      const bTime = b.lastCheckedMs ?? 0;
+      if (aTime !== bTime) return aTime - bTime;
+      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+      return a.canonicalUrl.localeCompare(b.canonicalUrl);
+    });
+
+  // Tier 3: Retrying previously failing sources whose exponential backoff has expired.
+  // Capped when healthy candidates remain so flapping/broken hosts can never starve healthy sources.
+  const failingRetries = candidates
+    .filter((c) => c.isFailingRetry)
+    .sort((a, b) => {
+      if (a.consecutiveFailures !== b.consecutiveFailures) {
+        return a.consecutiveFailures - b.consecutiveFailures;
+      }
+      const aTime = a.lastCheckedMs ?? 0;
+      const bTime = b.lastCheckedMs ?? 0;
+      if (aTime !== bTime) return aTime - bTime;
+      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
+      return a.canonicalUrl.localeCompare(b.canonicalUrl);
+    });
+
+  const selected: CandidateSource[] = [];
+  const picked = new Set<string>();
+  const pushUnique = (list: CandidateSource[], maxToTake: number) => {
+    let taken = 0;
+    for (const item of list) {
+      if (selected.length >= batchLimit || taken >= maxToTake) break;
+      if (picked.has(item.canonicalUrl)) continue;
+      picked.add(item.canonicalUrl);
+      selected.push(item);
+      taken++;
+    }
+  };
+
+  if (unbaselinedHealthy.length > 0) {
+    // When unbaselined sources are waiting, reserve up to 50% of slots for previously monitored
+    // overdue high-risk sources so new bursts never indefinitely defer high-risk rechecks,
+    // and dedicate the remaining slots to establishing initial baselines.
+    const highRiskCap = Math.max(1, Math.ceil(batchLimit * 0.5));
+    pushUnique(overdueHighRisk, highRiskCap);
+    pushUnique(unbaselinedHealthy, batchLimit - selected.length);
+  }
+
+  // Steady-state fair risk-weighted rotation across all healthy baselined sources (High, Medium, Lower risk),
+  // reserving at most 25% of remaining slots for backoff-expired failing retries so failures never starve healthy sources.
+  const maxRetrySlots = Math.max(1, Math.floor(batchLimit / 4));
+  const remainingHealthyCount = baselinedRotation.filter((c) => !picked.has(c.canonicalUrl)).length;
+  const retryReserve =
+    failingRetries.length > 0 && remainingHealthyCount > 0
+      ? Math.min(maxRetrySlots, failingRetries.length, Math.max(0, batchLimit - selected.length - 1))
+      : 0;
+
+  pushUnique(baselinedRotation, Math.max(0, batchLimit - selected.length - retryReserve));
+  pushUnique(failingRetries, retryReserve > 0 ? retryReserve : batchLimit - selected.length);
+  // Top up any still-unfilled slots from remaining healthy rotation or retries
+  pushUnique(baselinedRotation, batchLimit - selected.length);
+  pushUnique(failingRetries, batchLimit - selected.length);
+
+  return selected;
+}
+
 /**
  * Daily lightweight evidence freshness & official source monitor.
+ * - Decouples official source change monitoring from formal evidence revalidation deadlines so all
+ *   valid evidence URLs (including 'current' records) are enrolled for baseline fingerprinting and
+ *   mid-cycle change detection.
+ * - Formal freshness review tasks remain strictly governed by review interval policies.
+ * - Uses fair, risk-weighted staleness + least-recently-checked rotation with starvation protection.
  * - Enforces once-per-24h cadence when invoked by the 6-hour Cloudflare Cron trigger.
- * - Deduplicates source URLs across multiple evidence records.
- * - Prioritises regulatory licences, restricted jurisdictions, and active affiliate brokers.
  * - NEVER mutates authoritative evidence_records, verification dates, eligibility, or affiliate links.
  */
 export async function runEvidenceFreshnessMonitoring(
@@ -329,7 +502,9 @@ export async function runEvidenceFreshnessMonitoring(
 ): Promise<MonitoringRunSummary> {
   const triggerType = options.triggerType || 'manual';
   const batchLimit = Math.max(1, Math.min(MAX_BATCH_SIZE_CAP, Math.trunc(options.batchSize ?? DEFAULT_BATCH_SIZE)));
-  const now = new Date();
+  const parsedNow = options.nowIso ? new Date(options.nowIso) : new Date();
+  const now = Number.isNaN(parsedNow.getTime()) ? new Date() : parsedNow;
+  const nowMs = now.getTime();
   const nowIso = now.toISOString();
   const today = options.nowDate || nowIso.slice(0, 10);
 
@@ -340,9 +515,16 @@ export async function runEvidenceFreshnessMonitoring(
       skipReason: 'Phase 4B.7 governance tables not yet migrated.',
       triggerType,
       batchLimit,
+      totalMonitorableSources: 0,
+      baselinesEstablished: 0,
+      sourcesAwaitingBaseline: 0,
+      baselinesCreatedInRun: 0,
       sourcesDue: 0,
       sourcesChecked: 0,
       sourcesDeduplicated: 0,
+      sourcesExcludedByCooldown: 0,
+      sourcesExcludedByBackoff: 0,
+      invalidUrlsExcluded: 0,
       potentialChangesDetected: 0,
       sourcesUnavailable: 0,
       tasksCreated: 0,
@@ -358,8 +540,8 @@ export async function runEvidenceFreshnessMonitoring(
        ORDER BY id DESC LIMIT 1`
     );
     if (lastCompleted?.started_at) {
-      const elapsedMs = now.getTime() - Date.parse(lastCompleted.started_at);
-      if (Number.isFinite(elapsedMs) && elapsedMs < 23.5 * 3_600_000) {
+      const elapsedMs = nowMs - Date.parse(lastCompleted.started_at);
+      if (Number.isFinite(elapsedMs) && elapsedMs >= 0 && elapsedMs < 23.5 * 3_600_000) {
         const skippedRun = await db.run(
           `INSERT INTO source_monitor_runs (trigger_type, status, batch_limit, started_at, completed_at, summary_json)
            VALUES ('scheduled', 'skipped', ?, ?, ?, ?)`,
@@ -374,9 +556,16 @@ export async function runEvidenceFreshnessMonitoring(
           skipReason: 'Daily monitoring already ran within the last 24 hours.',
           triggerType,
           batchLimit,
+          totalMonitorableSources: 0,
+          baselinesEstablished: 0,
+          sourcesAwaitingBaseline: 0,
+          baselinesCreatedInRun: 0,
           sourcesDue: 0,
           sourcesChecked: 0,
           sourcesDeduplicated: 0,
+          sourcesExcludedByCooldown: 0,
+          sourcesExcludedByBackoff: 0,
+          invalidUrlsExcluded: 0,
           potentialChangesDetected: 0,
           sourcesUnavailable: 0,
           tasksCreated: 0,
@@ -435,19 +624,9 @@ export async function runEvidenceFreshnessMonitoring(
     const activeAffiliateSet = new Set(activeAffiliateBrokerRows.map((r) => Number(r.broker_id)));
     const stateByUrl = new Map(monitorStates.map((s) => [s.source_url, s]));
 
-    interface CandidateSource {
-      canonicalUrl: string;
-      priorityRank: number;
-      isOverdue: boolean;
-      isApproaching: boolean;
-      primaryRecord: (typeof evidenceRows)[number];
-      categoryKey: string;
-      nextReviewDate: string | null;
-      linkedRecordIds: number[];
-    }
-
-    const dedupMap = new Map<string, CandidateSource>();
-    let totalDueReferences = 0;
+    const allCanonicalSources = new Map<string, CandidateSource>();
+    let validUrlReferences = 0;
+    let invalidUrlsExcluded = 0;
     let tasksCreated = 0;
 
     for (const ev of evidenceRows) {
@@ -465,89 +644,138 @@ export async function runEvidenceFreshnessMonitoring(
         nowDate: today,
       });
 
-      if (freshness.freshnessStatus === 'current') continue;
-      totalDueReferences++;
-
-      // Create deduplicated freshness review task for overdue or approaching evidence (never mutates evidence_records!)
-      const dedupeKey = `freshness:evidence:${ev.id}:${freshness.freshnessStatus}`;
-      const existingTask = await db.get<{ id: number }>(
-        `SELECT id FROM evidence_review_tasks
-         WHERE dedupe_key = ? AND workflow_status IN ('research_required','in_progress','awaiting_owner_approval')`,
-        dedupeKey
-      );
-      if (!existingTask) {
-        const priority: ReviewTaskPriority =
-          freshness.freshnessStatus === 'review_overdue' && policy.priority_rank <= 25
-            ? 'high'
-            : freshness.freshnessStatus === 'review_overdue'
-              ? 'medium'
-              : 'low';
-        await db.run(
-          `INSERT OR IGNORE INTO evidence_review_tasks (
-             dedupe_key, task_origin, event_type, priority, workflow_status,
-             broker_id, jurisdiction_id, evidence_record_id, category_key,
-             source_url, title, summary, recommended_action, due_date, created_by
-           ) VALUES (?, 'scheduled_freshness', ?, ?, 'research_required', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'system:freshness-monitor')`,
-          dedupeKey,
-          freshness.freshnessStatus === 'review_overdue' ? 'evidence_overdue' : 'evidence_approaching',
-          priority,
-          ev.broker_id,
-          ev.jurisdiction_id,
-          ev.id,
-          categoryKey,
-          ev.source_url,
-          `${freshness.freshnessStatus === 'review_overdue' ? 'Overdue' : 'Approaching'} review: ${ev.source_organisation}`,
-          `${ev.verified_fact.slice(0, 220)} (Last verified: ${ev.verification_date}; review due: ${freshness.nextReviewDate || 'unknown'}).`,
-          'Inspect official source and submit a granular research or revalidation proposal for owner approval.',
-          freshness.nextReviewDate || today
+      // 1. Formal evidence freshness review tasks remain strictly governed by review interval policies
+      if (freshness.freshnessStatus !== 'current') {
+        const dedupeKey = `freshness:evidence:${ev.id}:${freshness.freshnessStatus}`;
+        const existingTask = await db.get<{ id: number }>(
+          `SELECT id FROM evidence_review_tasks
+           WHERE dedupe_key = ? AND workflow_status IN ('research_required','in_progress','awaiting_owner_approval')`,
+          dedupeKey
         );
-        tasksCreated++;
+        if (!existingTask) {
+          const priority: ReviewTaskPriority =
+            freshness.freshnessStatus === 'review_overdue' && policy.priority_rank <= 25
+              ? 'high'
+              : freshness.freshnessStatus === 'review_overdue'
+                ? 'medium'
+                : 'low';
+          await db.run(
+            `INSERT OR IGNORE INTO evidence_review_tasks (
+               dedupe_key, task_origin, event_type, priority, workflow_status,
+               broker_id, jurisdiction_id, evidence_record_id, category_key,
+               source_url, title, summary, recommended_action, due_date, created_by
+             ) VALUES (?, 'scheduled_freshness', ?, ?, 'research_required', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'system:freshness-monitor')`,
+            dedupeKey,
+            freshness.freshnessStatus === 'review_overdue' ? 'evidence_overdue' : 'evidence_approaching',
+            priority,
+            ev.broker_id,
+            ev.jurisdiction_id,
+            ev.id,
+            categoryKey,
+            ev.source_url,
+            `${freshness.freshnessStatus === 'review_overdue' ? 'Overdue' : 'Approaching'} review: ${ev.source_organisation}`,
+            `${ev.verified_fact.slice(0, 220)} (Last verified: ${ev.verification_date}; review due: ${freshness.nextReviewDate || 'unknown'}).`,
+            'Inspect official source and submit a granular research or revalidation proposal for owner approval.',
+            freshness.nextReviewDate || today
+          );
+          tasksCreated++;
+        }
       }
 
-      // Deduplicate official source URLs for lightweight HTTP monitoring
+      // 2. Official source monitoring discovery is DECOUPLED from formal freshness deadlines:
+      //    ALL valid HTTPS evidence URLs (including 'current' records) are enrolled & deduplicated.
       const canonical = normalizeCanonicalMonitorUrl(ev.source_url);
-      if (!canonical) continue;
-
-      const existingState = stateByUrl.get(canonical);
-      if (existingState?.next_check_after && nowIso < existingState.next_check_after) {
-        // Respect retry backoff or cooldown
+      if (!canonical) {
+        invalidUrlsExcluded++;
         continue;
       }
 
-      const prev = dedupMap.get(canonical);
+      validUrlReferences++;
+      const { riskTier, targetMonitorDays } = classifyMonitorRiskTier(policy.priority_rank);
       const effectiveRank = policy.priority_rank - (freshness.freshnessStatus === 'review_overdue' ? 5 : 0);
+
+      const prev = allCanonicalSources.get(canonical);
       if (!prev) {
-        dedupMap.set(canonical, {
+        allCanonicalSources.set(canonical, {
           canonicalUrl: canonical,
           priorityRank: effectiveRank,
+          riskTier,
+          targetMonitorDays,
           isOverdue: freshness.freshnessStatus === 'review_overdue',
           isApproaching: freshness.freshnessStatus === 'review_approaching',
           primaryRecord: ev,
           categoryKey,
           nextReviewDate: freshness.nextReviewDate,
           linkedRecordIds: [ev.id],
+          hasBaseline: false,
+          isFailingRetry: false,
+          lastCheckedMs: null,
+          consecutiveFailures: 0,
+          stalenessRatio: 0,
         });
       } else {
         prev.linkedRecordIds.push(ev.id);
+        // Always retain the highest applicable risk priority (lowest priorityRank / shortest monitor target)
         if (effectiveRank < prev.priorityRank) {
           prev.priorityRank = effectiveRank;
+          prev.riskTier = riskTier;
+          prev.targetMonitorDays = targetMonitorDays;
           prev.primaryRecord = ev;
           prev.categoryKey = categoryKey;
           prev.nextReviewDate = freshness.nextReviewDate;
+        } else if (targetMonitorDays < prev.targetMonitorDays) {
+          prev.riskTier = riskTier;
+          prev.targetMonitorDays = targetMonitorDays;
         }
         prev.isOverdue = prev.isOverdue || freshness.freshnessStatus === 'review_overdue';
+        prev.isApproaching = prev.isApproaching || freshness.freshnessStatus === 'review_approaching';
       }
     }
 
-    const uniqueCandidates = Array.from(dedupMap.values()).sort((a, b) => {
-      if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
-      return a.canonicalUrl.localeCompare(b.canonicalUrl);
-    });
+    const totalMonitorableSources = allCanonicalSources.size;
+    // Exact count of collapsed duplicate URL references across evidence records
+    const sourcesDeduplicated = Math.max(0, validUrlReferences - totalMonitorableSources);
 
-    const sourcesDeduplicated = Math.max(0, totalDueReferences - uniqueCandidates.length);
-    const batch = uniqueCandidates.slice(0, batchLimit);
+    let baselinesEstablished = 0;
+    let sourcesExcludedByCooldown = 0;
+    let sourcesExcludedByBackoff = 0;
+    const eligibleCandidates: CandidateSource[] = [];
+
+    for (const candidate of allCanonicalSources.values()) {
+      const existingState = stateByUrl.get(candidate.canonicalUrl);
+      const hasBaseline = Boolean(existingState?.content_fingerprint);
+      if (hasBaseline) baselinesEstablished++;
+
+      const isUnavailable = existingState?.source_health === 'source_unavailable';
+      const nextCheckMs = existingState?.next_check_after ? Date.parse(existingState.next_check_after) : NaN;
+      if (Number.isFinite(nextCheckMs) && nowMs < nextCheckMs) {
+        if (isUnavailable) {
+          sourcesExcludedByBackoff++;
+        } else {
+          sourcesExcludedByCooldown++;
+        }
+        continue;
+      }
+
+      const lastCheckedMs = existingState?.last_checked_at ? Date.parse(existingState.last_checked_at) : NaN;
+      const validLastCheckedMs = Number.isFinite(lastCheckedMs) ? lastCheckedMs : null;
+      const ageHours =
+        validLastCheckedMs !== null ? Math.max(0, (nowMs - validLastCheckedMs) / 3_600_000) : 0;
+      const targetHours = candidate.targetMonitorDays * 24;
+
+      candidate.hasBaseline = hasBaseline;
+      candidate.isFailingRetry = isUnavailable;
+      candidate.lastCheckedMs = validLastCheckedMs;
+      candidate.consecutiveFailures = existingState?.consecutive_failures ?? 0;
+      candidate.stalenessRatio = hasBaseline && validLastCheckedMs !== null ? ageHours / targetHours : 0;
+
+      eligibleCandidates.push(candidate);
+    }
+
+    const batch = selectFairRotationBatch(eligibleCandidates, batchLimit);
 
     let sourcesChecked = 0;
+    let baselinesCreatedInRun = 0;
     let potentialChangesDetected = 0;
     let sourcesUnavailable = 0;
     const checkedUrls: string[] = [];
@@ -569,7 +797,7 @@ export async function runEvidenceFreshnessMonitoring(
         if (!fetchRes.ok) {
           sourcesUnavailable++;
           const nextFailures = (prevState?.consecutive_failures ?? 0) + 1;
-          const nextCheckAfter = computeBackoffIso(nextFailures, now.getTime());
+          const nextCheckAfter = computeBackoffIso(nextFailures, nowMs);
           await db.run(
             `INSERT INTO source_monitor_state (
                source_url, last_checked_at, next_check_after, last_http_status,
@@ -615,7 +843,7 @@ export async function runEvidenceFreshnessMonitoring(
               item.categoryKey,
               item.canonicalUrl,
               `Source unavailable: ${item.primaryRecord.source_organisation}`,
-              `Official source ${item.canonicalUrl} returned an error (${fetchRes.error || fetchRes.status}). Retry backed off until ${nextCheckAfter.slice(0, 16)} UTC. Manual verification required.`,
+              `Official source ${item.canonicalUrl} returned an error (${fetchRes.error || fetchRes.status}). Retry backed off until ${nextCheckAfter.slice(0, 16)} UTC (affecting ${item.linkedRecordIds.length} evidence record(s)). Manual verification required.`,
               'Verify manually via browser or locate updated official register URL; never rely on automated bypass.',
               today
             );
@@ -624,7 +852,8 @@ export async function runEvidenceFreshnessMonitoring(
           continue;
         }
 
-        // Determine if content fingerprint changed compared to previous baseline
+        // Determine if content fingerprint changed compared to previous baseline.
+        // Initial baseline capture (hadBaseline === false) NEVER generates a false-positive change alert.
         const hadBaseline = Boolean(prevState?.content_fingerprint);
         const fingerprintChanged =
           !fetchRes.notModified &&
@@ -635,9 +864,14 @@ export async function runEvidenceFreshnessMonitoring(
         const storedFingerprint = fetchRes.notModified
           ? prevState?.content_fingerprint || ''
           : fetchRes.contentFingerprint;
+        if (!hadBaseline && Boolean(storedFingerprint)) {
+          baselinesCreatedInRun++;
+          baselinesEstablished++;
+        }
+
         const nextHealth = fingerprintChanged ? 'potential_change_detected' : 'healthy';
-        // Normal cooldown: 23 hours before next scheduled check of same URL
-        const nextCheckAfter = new Date(now.getTime() + 23 * 3_600_000).toISOString();
+        // Minimum per-source healthy cooldown: 23 hours before eligible again
+        const nextCheckAfter = new Date(nowMs + 23 * 3_600_000).toISOString();
 
         await db.run(
           `INSERT INTO source_monitor_state (
@@ -690,7 +924,7 @@ export async function runEvidenceFreshnessMonitoring(
               item.categoryKey,
               item.canonicalUrl,
               `Potential official source change: ${item.primaryRecord.source_organisation}`,
-              `Content fingerprint changed on ${item.canonicalUrl} (affecting ${item.linkedRecordIds.length} evidence record(s)). Manual verification and owner-approved research proposal required; no production records were altered.`,
+              `Content fingerprint changed on ${item.canonicalUrl} (affecting ${item.linkedRecordIds.length} evidence record(s): #${item.linkedRecordIds.slice(0, 10).join(', #')}${item.linkedRecordIds.length > 10 ? ', ...' : ''}). Manual verification and owner-approved research proposal required; no production records were altered.`,
               'Review official page, verify whether regulatory or eligibility facts changed, and create a granular research proposal.',
               today
             );
@@ -700,10 +934,18 @@ export async function runEvidenceFreshnessMonitoring(
       }
     }
 
+    const sourcesAwaitingBaseline = Math.max(0, totalMonitorableSources - baselinesEstablished);
     const summaryPayload = {
-      sourcesDue: uniqueCandidates.length,
+      totalMonitorableSources,
+      baselinesEstablished,
+      sourcesAwaitingBaseline,
+      baselinesCreatedInRun,
+      sourcesDue: eligibleCandidates.length,
       sourcesChecked,
       sourcesDeduplicated,
+      sourcesExcludedByCooldown,
+      sourcesExcludedByBackoff,
+      invalidUrlsExcluded,
       potentialChangesDetected,
       sourcesUnavailable,
       tasksCreated,
@@ -722,13 +964,13 @@ export async function runEvidenceFreshnessMonitoring(
            completed_at = ?,
            summary_json = ?
        WHERE id = ?`,
-      uniqueCandidates.length,
+      eligibleCandidates.length,
       sourcesChecked,
       sourcesDeduplicated,
       potentialChangesDetected,
       sourcesUnavailable,
       tasksCreated,
-      new Date().toISOString(),
+      options.nowIso ? nowIso : new Date().toISOString(),
       JSON.stringify(summaryPayload),
       runId
     );
@@ -738,9 +980,16 @@ export async function runEvidenceFreshnessMonitoring(
       skipped: false,
       triggerType,
       batchLimit,
-      sourcesDue: uniqueCandidates.length,
+      totalMonitorableSources,
+      baselinesEstablished,
+      sourcesAwaitingBaseline,
+      baselinesCreatedInRun,
+      sourcesDue: eligibleCandidates.length,
       sourcesChecked,
       sourcesDeduplicated,
+      sourcesExcludedByCooldown,
+      sourcesExcludedByBackoff,
+      invalidUrlsExcluded,
       potentialChangesDetected,
       sourcesUnavailable,
       tasksCreated,

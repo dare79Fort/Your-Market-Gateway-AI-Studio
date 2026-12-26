@@ -88,6 +88,33 @@ interface QueueResponse {
     tasks_created: number;
     started_at: string;
   }>;
+  monitoringCoverage?: {
+    totalMonitorableSources: number;
+    baselinesEstablished: number;
+    sourcesAwaitingBaseline: number;
+    sourcesHealthy: number;
+    sourcesPotentialChange: number;
+    sourcesUnavailable: number;
+    duplicateUrlReferences: number;
+    invalidUrlReferences: number;
+    latestRun: {
+      id: number;
+      triggerType: string;
+      status: string;
+      startedAt: string;
+      completedAt: string | null;
+      batchLimit: number;
+      sourcesDue: number;
+      sourcesChecked: number;
+      sourcesDeduplicated: number;
+      baselinesCreatedInRun: number;
+      potentialChangesDetected: number;
+      sourcesUnavailable: number;
+      sourcesExcludedByCooldown: number;
+      sourcesExcludedByBackoff: number;
+      invalidUrlsExcluded: number;
+    } | null;
+  };
 }
 
 export function EnhancedEvidenceQueuePanel({
@@ -192,9 +219,15 @@ export function EnhancedEvidenceQueuePanel({
     setRunningMonitor(true);
     try {
       const res = await apiSend<{
+        totalMonitorableSources?: number;
+        baselinesEstablished?: number;
+        sourcesAwaitingBaseline?: number;
+        baselinesCreatedInRun?: number;
         sourcesDue: number;
         sourcesChecked: number;
         sourcesDeduplicated: number;
+        sourcesExcludedByCooldown?: number;
+        sourcesExcludedByBackoff?: number;
         potentialChangesDetected: number;
         sourcesUnavailable: number;
         tasksCreated: number;
@@ -206,7 +239,7 @@ export function EnhancedEvidenceQueuePanel({
       );
       onNotify(
         'ok',
-        `Monitor complete: ${res.sourcesChecked} source(s) checked (${res.sourcesDeduplicated} deduplicated), ${res.potentialChangesDetected} potential change(s), ${res.tasksCreated} review task(s) created. Zero authoritative records modified.`
+        `Monitor complete: ${res.sourcesChecked} checked (${res.baselinesCreatedInRun ?? 0} new baseline(s), ${res.baselinesEstablished ?? 0}/${res.totalMonitorableSources ?? 0} baselined, ${res.sourcesDeduplicated} duplicate ref(s) collapsed), ${res.potentialChangesDetected} potential change(s), ${res.tasksCreated} review task(s). Zero authoritative records modified.`
       );
       await loadQueue();
     } catch (err: any) {
@@ -439,6 +472,69 @@ export function EnhancedEvidenceQueuePanel({
       {/* SUBTAB 1: FRESHNESS QUEUE */}
       {subTab === 'queue' && (
         <div className="space-y-4">
+          {/* Source Monitoring Coverage & Baseline Progress (Phase 4B.7.1) */}
+          {queue?.monitoringCoverage && (
+            <div className="bg-[#FAF9F5] border border-[#E6E2DA] p-4 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[#0F1B2D] font-semibold">
+                  Official Source Monitoring Coverage · Risk-Weighted Rotation (7d / 14d / 30d targets)
+                </p>
+                {queue.monitoringCoverage.latestRun ? (
+                  <p className="font-mono text-[11px] text-[#5B6472]">
+                    Latest {queue.monitoringCoverage.latestRun.triggerType} run:{' '}
+                    <span className="text-[#0F1B2D] font-semibold">
+                      {queue.monitoringCoverage.latestRun.startedAt.slice(0, 16).replace('T', ' ')} UTC
+                    </span>
+                    {' · '}status: {queue.monitoringCoverage.latestRun.status}
+                  </p>
+                ) : (
+                  <p className="font-mono text-[11px] text-[#5B6472]">No monitoring run recorded yet</p>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {[
+                  {
+                    label: 'Unique Monitorable',
+                    val: queue.monitoringCoverage.totalMonitorableSources,
+                    tone: 'text-[#0F1B2D]',
+                  },
+                  {
+                    label: 'Baselines Established',
+                    val: queue.monitoringCoverage.baselinesEstablished,
+                    tone: 'text-[#065F46]',
+                  },
+                  {
+                    label: 'Awaiting Baseline',
+                    val: queue.monitoringCoverage.sourcesAwaitingBaseline,
+                    tone: queue.monitoringCoverage.sourcesAwaitingBaseline > 0 ? 'text-[#92400E]' : 'text-[#065F46]',
+                  },
+                  {
+                    label: 'Checked (Latest Run)',
+                    val: queue.monitoringCoverage.latestRun?.sourcesChecked ?? 0,
+                    tone: 'text-[#1E40AF]',
+                  },
+                  {
+                    label: 'Duplicate Refs Collapsed',
+                    val: queue.monitoringCoverage.duplicateUrlReferences,
+                    tone: 'text-[#475569]',
+                  },
+                  {
+                    label: 'Cooldown / Backoff',
+                    val:
+                      (queue.monitoringCoverage.latestRun?.sourcesExcludedByCooldown ?? 0) +
+                      (queue.monitoringCoverage.latestRun?.sourcesExcludedByBackoff ?? 0),
+                    tone: 'text-[#475569]',
+                  },
+                ].map((m) => (
+                  <div key={m.label} className="bg-white border border-[#E6E2DA] px-2.5 py-2">
+                    <p className="text-[10px] font-mono uppercase text-[#5B6472]">{m.label}</p>
+                    <p className={`text-lg font-serif font-semibold tabular-nums ${m.tone}`}>{m.val}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Filters */}
           <div className="bg-white border border-[#E6E2DA] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
             <div className="relative">

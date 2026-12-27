@@ -1,10 +1,11 @@
+import { CANONICAL_ORIGIN } from '../shared/seo/urls.ts';
+import { STATIC_SITEMAP_PATHS } from './seo.ts';
 import { z } from 'zod';
 import type { WorkerEnv, YmgAsyncDb } from './db.ts';
 import { parseJsonArray } from './crypto.ts';
 import { evaluateReferralLinkByCode, findSafePublicReferralForBroker } from './commercialEngine.ts';
 import { detectWorkerVisitorJurisdiction } from './geo.ts';
 import { jsonResponse, readJsonBody, textResponse } from './http.ts';
-import { TOOL_CATALOG } from '../shared/tools/catalog.ts';
 
 const contactSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -1138,32 +1139,8 @@ export async function handlePublicRequest(
 
   // 15. Dynamic SEO Sitemap & Robots.txt
   if (method === 'GET' && pathname === '/sitemap.xml') {
-    const baseUrl = (env.APP_URL || url.origin).replace(/\/$/, '');
-    const urls: string[] = [
-      '/',
-      '/brokers',
-      '/find-a-broker',
-      '/compare',
-      '/countries',
-      '/regulators',
-      '/products',
-      '/platforms',
-      '/education',
-      '/tools',
-      '/tools/guides',
-      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}`),
-      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}/guide`),
-      '/trader-protection',
-      '/glossary',
-      '/faq',
-      '/about',
-      '/methodology',
-      '/legal/risk-disclosure',
-      '/legal/affiliate-disclosure',
-      '/legal/privacy',
-      '/legal/terms',
-      '/contact',
-    ];
+    const baseUrl = CANONICAL_ORIGIN;
+    const urls: string[] = [...STATIC_SITEMAP_PATHS];
 
     const [brokers, jurisdictions, regulators, products, articles] = await Promise.all([
       db.all<{ slug: string }>(
@@ -1179,11 +1156,11 @@ export async function handlePublicRequest(
       ),
     ]);
 
-    brokers.forEach((b) => urls.push(`/brokers/${b.slug}`));
-    jurisdictions.forEach((j) => urls.push(`/countries/${j.slug}`));
-    regulators.forEach((r) => urls.push(`/regulators/${r.slug}`));
-    products.forEach((p) => urls.push(`/products/${p.slug}`));
-    articles.forEach((a) => urls.push(`/education/${a.slug}`));
+    brokers.forEach((b) => urls.push(`/brokers/${encodeURIComponent(b.slug)}`));
+    jurisdictions.forEach((j) => urls.push(`/countries/${encodeURIComponent(j.slug)}`));
+    regulators.forEach((r) => urls.push(`/regulators/${encodeURIComponent(r.slug)}`));
+    products.forEach((p) => urls.push(`/products/${encodeURIComponent(p.slug)}`));
+    articles.forEach((a) => urls.push(`/education/${encodeURIComponent(a.slug)}`));
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map((u) => `  <url><loc>${baseUrl}${u}</loc></url>`)
@@ -1193,7 +1170,7 @@ export async function handlePublicRequest(
   }
 
   if (method === 'GET' && pathname === '/robots.txt') {
-    const baseUrl = (env.APP_URL || url.origin).replace(/\/$/, '');
+    const baseUrl = CANONICAL_ORIGIN;
     return textResponse(
       `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/admin\nDisallow: /api/referrals/go/\nSitemap: ${baseUrl}/sitemap.xml\n`,
       'text/plain; charset=utf-8',

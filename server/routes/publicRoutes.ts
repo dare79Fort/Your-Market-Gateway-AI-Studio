@@ -1,3 +1,5 @@
+import { CANONICAL_ORIGIN } from '../../shared/seo/urls.ts';
+import { STATIC_SITEMAP_PATHS } from '../../worker/seo.ts';
 import { Router } from 'express';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -8,7 +10,6 @@ import {
 } from '../services/commercialEngine.ts';
 import { detectVisitorJurisdiction } from '../services/geoLocation.ts';
 import { getReferenceFxRates } from '../services/marketFeeds.ts';
-import { TOOL_CATALOG } from '../../shared/tools/catalog.ts';
 
 export function createPublicRouter(db: Database.Database): Router {
   const router = Router();
@@ -1037,53 +1038,29 @@ export function createPublicRouter(db: Database.Database): Router {
 
   // Dynamic SEO XML Sitemap (published informational & verified pages only; excludes /admin and research candidates)
   router.get('/sitemap.xml', (req, res) => {
-    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-    const urls: string[] = [
-      '/',
-      '/brokers',
-      '/find-a-broker',
-      '/compare',
-      '/countries',
-      '/regulators',
-      '/products',
-      '/platforms',
-      '/education',
-      '/tools',
-      '/tools/guides',
-      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}`),
-      ...TOOL_CATALOG.map((t) => `/tools/${t.slug}/guide`),
-      '/trader-protection',
-      '/glossary',
-      '/faq',
-      '/about',
-      '/methodology',
-      '/legal/risk-disclosure',
-      '/legal/affiliate-disclosure',
-      '/legal/privacy',
-      '/legal/terms',
-      '/contact',
-    ];
+    const baseUrl = CANONICAL_ORIGIN;
+    const urls: string[] = [...STATIC_SITEMAP_PATHS];
 
     const brokers = db
       .prepare("SELECT slug FROM brokers WHERE publication_status = 'published' AND admission_status != 'research_candidate'")
       .all() as { slug: string }[];
-    brokers.forEach((b) => urls.push(`/brokers/${b.slug}`));
+    brokers.forEach((b) => urls.push(`/brokers/${encodeURIComponent(b.slug)}`));
 
     const jurisdictions = db
       .prepare("SELECT slug FROM jurisdictions WHERE publication_status = 'published' AND research_status NOT IN ('discovered','research_only')")
       .all() as { slug: string }[];
-    jurisdictions.forEach((j) => urls.push(`/countries/${j.slug}`));
+    jurisdictions.forEach((j) => urls.push(`/countries/${encodeURIComponent(j.slug)}`));
 
     const regulators = db.prepare('SELECT slug FROM regulators').all() as { slug: string }[];
-    regulators.forEach((r) => urls.push(`/regulators/${r.slug}`));
+    regulators.forEach((r) => urls.push(`/regulators/${encodeURIComponent(r.slug)}`));
 
     const products = db.prepare('SELECT slug FROM financial_products').all() as { slug: string }[];
-    products.forEach((p) => urls.push(`/products/${p.slug}`));
+    products.forEach((p) => urls.push(`/products/${encodeURIComponent(p.slug)}`));
 
     const articles = db
       .prepare("SELECT slug FROM education_articles WHERE publication_status = 'published'")
       .all() as { slug: string }[];
-    articles.forEach((a) => urls.push(`/education/${a.slug}`));
+    articles.forEach((a) => urls.push(`/education/${encodeURIComponent(a.slug)}`));
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
       .map((u) => `  <url><loc>${baseUrl}${u}</loc></url>`)
@@ -1093,7 +1070,7 @@ export function createPublicRouter(db: Database.Database): Router {
   });
 
   router.get('/robots.txt', (req, res) => {
-    const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const baseUrl = CANONICAL_ORIGIN;
     res.type('text/plain').send(
       `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/admin\nDisallow: /api/referrals/go/\nSitemap: ${baseUrl}/sitemap.xml\n`
     );

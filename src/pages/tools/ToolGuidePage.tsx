@@ -1,3 +1,4 @@
+import { CANONICAL_ORIGIN } from '../../../shared/seo/urls';
 import React, { useEffect, useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -39,10 +40,7 @@ export function ToolGuidePage() {
 
   const structuredData = useMemo(() => {
     if (!tool || !guide) return null;
-    const origin =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'https://yourmarketgateway.com';
+    const origin = CANONICAL_ORIGIN;
     const guideUrl = `${origin}/tools/${tool.slug}/guide`;
     const calcUrl = `${origin}/tools/${tool.slug}`;
 

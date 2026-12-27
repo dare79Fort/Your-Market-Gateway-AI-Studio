@@ -9,6 +9,8 @@ import {
 } from './integrationApi.ts';
 import { jsonResponse, withSecurityHeaders } from './http.ts';
 import { getWorkerReferenceFxRates } from './marketFeeds.ts';
+import { isPublicDocument, productionRedirect, renderPublicHtml, resolvePublicPage } from './seo.ts';
+import { canonicalPath, CANONICAL_ORIGIN } from '../shared/seo/urls.ts';
 import { runEvidenceFreshnessMonitoring } from '../shared/governance/monitoring.ts';
 
 function isWorkerApiPath(pathname: string): boolean {
@@ -24,6 +26,10 @@ export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
+
+    const method = request.method.toUpperCase();
+    const redirect = productionRedirect(url, method);
+    if (redirect) return new Response(null, { status: 301, headers: { Location: redirect } });
 
     // 1. Handle API, sitemap, and robots routes strictly on the Worker (never fall through to index.html)
     if (isWorkerApiPath(pathname)) {
@@ -98,6 +104,34 @@ export default {
 
     // 2. Serve compiled Vite static assets & SPA routes via Cloudflare Static Assets binding
     if (env.ASSETS) {
+      // Public document responses need a real initial HTML document, not an empty SPA shell.
+      // Always fetch the compiled root shell through the binding (no user query, cookie or conditional headers).
+      if (['GET', 'HEAD'].includes(method) && isPublicDocument(pathname)) {
+        try {
+          const path = canonicalPath(pathname);
+          const p = await resolvePublicPage(path, env.DB ? createD1Adapter(env.DB) : undefined);
+          if (p?.redirect) return new Response(null, { status: 301, headers: { Location: CANONICAL_ORIGIN + p.redirect + url.search } });
+          const shell = await env.ASSETS.fetch(new URL('/', url));
+          if (!shell.ok || !(shell.headers.get('Content-Type') || '').includes('text/html')) {
+            throw new Error('Compiled HTML shell unavailable');
+          }
+          const headers = withSecurityHeaders(shell.headers);
+          for (const h of ['Content-Length', 'Content-Encoding', 'ETag', 'Last-Modified', 'Content-Range', 'Accept-Ranges']) headers.delete(h);
+          // Never cache one route's rewritten shell under another route, or cache user data.
+          headers.set('Cache-Control', 'no-cache');
+          headers.set('Content-Type', 'text/html; charset=utf-8');
+          if (!p || p.noindex) headers.set('X-Robots-Tag', 'noindex, follow');
+          // A preview or workers.dev deployment must not become a second indexable host.
+          if (url.origin !== CANONICAL_ORIGIN) headers.set('X-Robots-Tag', 'noindex, follow');
+          const html = renderPublicHtml(await shell.text(), path, p);
+          return new Response(method === 'HEAD' ? null : html, { status: p ? 200 : 404, headers });
+        } catch (error) {
+          console.error('Public HTML render failed', pathname, error);
+          return new Response(method === 'HEAD' ? null : 'Public research temporarily unavailable. Please try again shortly.', {
+            status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '60' },
+          });
+        }
+      }
       const assetRes = await env.ASSETS.fetch(request);
       const headers = withSecurityHeaders(assetRes.headers);
       if (pathname === '/admin' || pathname.startsWith('/admin/')) {

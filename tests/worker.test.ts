@@ -66,7 +66,7 @@ const mockAssets: NonNullable<WorkerEnv['ASSETS']> = {
         headers: { 'Content-Type': 'image/svg+xml' },
       });
     }
-    return new Response('<!doctype html><html><body><div id="root"></div></body></html>', {
+    return new Response(fs.readFileSync(path.resolve(fs.existsSync('dist/index.html') ? 'dist/index.html' : 'index.html'), 'utf8'), {
       status: 200,
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
@@ -361,4 +361,89 @@ test('W3. Cloudflare Worker mandatory production bootstrap protection, Web-Crypt
   });
   assert.equal(backup.status, 201);
   assert.ok(backup.json.sizeBytes > 10000);
+});
+
+test('SEO: every sitemap URL returns a distinct initial document with exactly one canonical', async () => {
+  const sitemap = await callWorker('/sitemap.xml');
+  const urls = [...sitemap.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.ok(urls.length >= 200);
+  assert.equal(new Set(urls).size, urls.length);
+  for (const address of urls) {
+    const url = new URL(address);
+    assert.equal(url.origin, 'https://yourmarketgateway.com');
+    assert.equal(url.search, '');
+    const result = await callWorker(url.pathname);
+    assert.equal(result.status, 200, address);
+    assert.equal(result.headers.get('x-robots-tag'), null, address);
+    assert.equal((result.text.match(/rel="canonical"/g) || []).length, 1, address);
+    assert.ok(result.text.includes(`rel="canonical" href="${address}"`), address);
+    assert.ok(result.text.includes('<h1'), address);
+    assert.ok(result.text.includes('<meta name="description"'), address);
+  }
+});
+
+test('SEO: domain variants, trailing slash, aliases, and query parameters', async () => {
+  for (const host of ['http://yourmarketgateway.com', 'https://www.yourmarketgateway.com', 'http://www.yourmarketgateway.com']) {
+    const res = await worker.fetch(new Request(host + '/tools/pip-value/?example=pv-eurusd-raw'), workerEnv);
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get('location'), 'https://yourmarketgateway.com/tools/pip-value?example=pv-eurusd-raw');
+  }
+  const alias = await callWorker('/tools/help');
+  assert.equal(alias.status, 301);
+  assert.equal(alias.headers.get('location'), 'https://yourmarketgateway.com/tools/guides');
+  const countryAlias = await callWorker('/countries/KE');
+  assert.equal(countryAlias.status, 301);
+  assert.equal(countryAlias.headers.get('location'), 'https://yourmarketgateway.com/countries/kenya');
+  const example = await callWorker('/tools/pip-value?example=pv-eurusd-raw');
+  assert.equal(example.status, 200);
+  assert.ok(example.text.includes('rel="canonical" href="https://yourmarketgateway.com/tools/pip-value"'));
+  const head = await callWorker('/glossary', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.text, '');
+  const preview = await worker.fetch(new Request('https://preview.example.com/glossary'), workerEnv);
+  assert.match(preview.headers.get('x-robots-tag') || '', /noindex/);
+  assert.ok((await preview.text()).includes('rel="canonical" href="https://yourmarketgateway.com/glossary"'));
+});
+
+test('SEO: country, broker and glossary initial HTML are route-specific; missing records return 404', async () => {
+  const bvi = await callWorker('/countries/british-virgin-islands');
+  const kenya = await callWorker('/countries/kenya');
+  assert.equal(bvi.status, 200);
+  assert.equal(kenya.status, 200);
+  assert.ok(bvi.text.includes('British Virgin Islands Financial Regulation &amp; Broker Guide'));
+  assert.ok(kenya.text.includes('Kenya Financial Regulation &amp; Broker Guide'));
+  assert.notEqual(bvi.text, kenya.text);
+  const pfd = await callWorker('/brokers/pfd-nz');
+  assert.equal(pfd.status, 200);
+  assert.ok(pfd.text.includes('Broker Profile &amp; Legal Entities'));
+  const glossary = await callWorker('/glossary');
+  assert.ok(glossary.text.includes('Financial Markets Glossary'));
+  for (const url of ['/missing-page', '/brokers/does-not-exist', '/countries/does-not-exist', '/tools/does-not-exist']) {
+    const result = await callWorker(url);
+    assert.equal(result.status, 404, url);
+    assert.match(result.headers.get('x-robots-tag') || '', /noindex/);
+  }
+  const admin = await callWorker('/admin');
+  assert.equal(admin.status, 200);
+  assert.match(admin.headers.get('x-robots-tag') || '', /noindex/);
+  assert.match(admin.headers.get('cache-control') || '', /no-store/);
+  const unavailable = await callWorker('/countries/kenya', {}, { ASSETS: mockAssets });
+  assert.equal(unavailable.status, 503);
+});
+
+test('SEO: preserve publication boundaries and escape database text', async () => {
+  const draft = await callWorker('/brokers/xp-investimentos');
+  assert.ok([404, 200].includes(draft.status));
+  assert.match(draft.headers.get('x-robots-tag') || '', /noindex/);
+  // Only temporary, isolated test DB data is changed.
+  const original = sqliteDb.prepare("SELECT overview FROM brokers WHERE slug='pfd-nz'").get() as { overview: string };
+  sqliteDb.prepare("UPDATE brokers SET overview=? WHERE slug='pfd-nz'").run('<script>alert("x")</script> & $&');
+  try {
+    const result = await callWorker('/brokers/pfd-nz');
+    assert.equal(result.status, 200);
+    assert.ok(result.text.includes('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; $&amp;'));
+    assert.ok(!result.text.includes('<script>alert("x")</script>'));
+  } finally {
+    sqliteDb.prepare("UPDATE brokers SET overview=? WHERE slug='pfd-nz'").run(original.overview);
+  }
 });

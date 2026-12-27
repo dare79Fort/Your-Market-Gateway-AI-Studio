@@ -1,3 +1,4 @@
+import { CANONICAL_ORIGIN } from '../../../shared/seo/urls';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -52,10 +53,7 @@ export function ToolkitHelpCentrePage() {
   const [activeCategory, setActiveCategory] = useState<'all' | ToolCategory>('all');
 
   const structuredData = useMemo(() => {
-    const origin =
-      typeof window !== 'undefined' && window.location?.origin
-        ? window.location.origin
-        : 'https://yourmarketgateway.com';
+    const origin = CANONICAL_ORIGIN;
     return {
       '@context': 'https://schema.org',
       '@graph': [

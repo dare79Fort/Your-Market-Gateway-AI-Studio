@@ -48,6 +48,7 @@ import {
   type ProgrammeType,
   type SimplePartnershipStatus,
 } from '../../../shared/partnerships/types';
+import { resolveApplicationDateRelationship } from '../../../shared/partnerships/applicationDate';
 import { ApplyPartnershipModal } from './ApplyPartnershipModal';
 import { BrokerJurisdictionEligibilityTab } from './BrokerJurisdictionEligibilityTab';
 
@@ -198,7 +199,7 @@ export function PartnershipBrokerDetail({
   // Simplified direct partnership status state
   const [targetSimpleStatus, setTargetSimpleStatus] = useState<SimplePartnershipStatus>('not_applied');
   const [transitionPartnershipId, setTransitionPartnershipId] = useState<string>('');
-  const [applicationDate, setApplicationDate] = useState('');
+  const [applicationDateDraft, setApplicationDateDraft] = useState<{ relationshipId: number; value: string } | null>(null);
   const [expectedResponseDate, setExpectedResponseDate] = useState('');
   const [confirmationReference, setConfirmationReference] = useState('');
   const [nextAction, setNextAction] = useState('');
@@ -297,6 +298,7 @@ export function PartnershipBrokerDetail({
         const queryStr = params.toString() ? `?${params.toString()}` : '';
         const data = await apiGet<DossierResponse>(`/api/admin/partnerships/brokers/${brokerId}${queryStr}`, adminToken);
         setDossier(data);
+        setApplicationDateDraft(null);
         setTargetSimpleStatus(
           data.simpleStatus || mapLifecycleToSimpleStatus(data.intelligence.lifecycle_state, data.hasLivePublicLink)
         );
@@ -473,6 +475,15 @@ export function PartnershipBrokerDetail({
     URL.revokeObjectURL(url);
   };
 
+  const dateRelationship = resolveApplicationDateRelationship(
+    dossier?.relationships ?? [],
+    transitionPartnershipId ? Number(transitionPartnershipId) : null
+  );
+  const savedApplicationDate = dateRelationship?.submission_date || '';
+  const applicationDate = applicationDateDraft?.relationshipId === dateRelationship?.id && applicationDateDraft
+    ? applicationDateDraft.value
+    : savedApplicationDate;
+
   const handleTransition = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetSimpleStatus) return;
@@ -484,7 +495,8 @@ export function PartnershipBrokerDetail({
         {
           simpleStatus: targetSimpleStatus,
           partnershipId: transitionPartnershipId ? Number(transitionPartnershipId) : null,
-          applicationDate,
+          // Do not resend unchanged dates or erase an existing date with an empty input.
+          applicationDate: applicationDate && applicationDate !== savedApplicationDate ? applicationDate : undefined,
           expectedResponseDate,
           confirmationReference,
           nextAction,
@@ -493,7 +505,7 @@ export function PartnershipBrokerDetail({
         adminToken
       );
       onNotify('ok', `Partnership status updated to ${res.simpleStatusLabel || SIMPLE_STATUS_LABELS[targetSimpleStatus]}.`);
-      setApplicationDate('');
+      setApplicationDateDraft(null);
       setConfirmationReference('');
       setTransitionNotes('');
       await loadDossier();
@@ -2126,7 +2138,10 @@ export function PartnershipBrokerDetail({
                   <label className="block font-mono text-[11px] uppercase text-[#5B6472] mb-1">Apply To Relationship (optional)</label>
                   <select
                     value={transitionPartnershipId}
-                    onChange={(e) => setTransitionPartnershipId(e.target.value)}
+                    onChange={(e) => {
+                      setTransitionPartnershipId(e.target.value);
+                      setApplicationDateDraft(null);
+                    }}
                     className="w-full border border-[#D7D2C8] bg-white px-3 py-2"
                   >
                     <option value="">Broker-level partnership record</option>
@@ -2143,9 +2158,18 @@ export function PartnershipBrokerDetail({
                   <input
                     type="date"
                     value={applicationDate}
-                    onChange={(e) => setApplicationDate(e.target.value)}
-                    className="w-full border border-[#D7D2C8] px-3 py-2"
+                    disabled={!dateRelationship}
+                    onChange={(e) => {
+                      if (dateRelationship) setApplicationDateDraft({ relationshipId: dateRelationship.id, value: e.target.value });
+                    }}
+                    className="w-full border border-[#D7D2C8] px-3 py-2 disabled:bg-gray-100"
                   />
+                  {!dateRelationship && (
+                    <p className="text-xs text-[#5B6472] mt-1">
+                      {relationships.length ? 'Select a relationship to record its application date.' : 'Create a partnership relationship to record its application date.'}
+                    </p>
+                  )}
+                  {dateRelationship && <p className="text-xs text-[#5B6472] mt-1">Leaving this blank preserves any saved application date.</p>}
                 </div>
 
                 <div>

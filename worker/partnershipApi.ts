@@ -57,6 +57,8 @@ import {
   sortPartnershipDirectoryRows,
 } from '../shared/partnerships/sorting.ts';
 
+import { isValidApplicationDate, resolveApplicationDateRelationship, UPSERT_APPLICATION_DATE_SQL } from '../shared/partnerships/applicationDate.ts';
+
 type ExtApprovalStatus = 'pending' | 'under_review' | 'approved' | 'rejected' | 'suspended';
 
 function mapOwnerApprovalToExtStatus(approvalStatus: 'approved' | 'pending' | 'suspended' | 'terminated'): ExtApprovalStatus {
@@ -1494,7 +1496,7 @@ export async function handlePartnershipAdminRequest(
         toState: z.enum(LIFECYCLE_STATES).optional(),
         partnershipId: z.number().int().positive().nullable().optional(),
         ownerConfirmed: z.boolean().optional().default(true),
-        applicationDate: z.string().trim().max(30).optional().default(''),
+        applicationDate: z.string().trim().refine((value) => !value || isValidApplicationDate(value), { message: 'Application date must be a valid YYYY-MM-DD date.' }).optional().default(''),
         expectedResponseDate: z.string().trim().max(30).optional().default(''),
         confirmationReference: z.string().trim().max(200).optional().default(''),
         evidenceReference: z.string().trim().max(500).optional().default(''),
@@ -1564,6 +1566,18 @@ export async function handlePartnershipAdminRequest(
       return adminJson({ error: check.reason, requiresOwnerConfirmation: check.requiresOwnerConfirmation }, 400);
     }
 
+    const hasExtTable = await hasAutomationExtTable(db);
+    let datePartnershipId: number | null = null;
+    if (d.applicationDate) {
+      if (!hasExtTable) return adminJson({ error: 'Application date storage is unavailable. Complete the partnership metadata migration first.' }, 409);
+      const candidates = partnership ? [partnership] : await db.all<{ id: number }>(
+        'SELECT id FROM broker_partnerships WHERE broker_id = ? LIMIT 2', brokerId
+      );
+      const dateRelationship = resolveApplicationDateRelationship(candidates, d.partnershipId ?? null);
+      if (!dateRelationship) return adminJson({ error: 'Select or create a partnership relationship before recording an application date.' }, 400);
+      datePartnershipId = dateRelationship.id;
+    }
+
     const referenceText = d.confirmationReference || d.evidenceReference || '';
     const noteParts: string[] = [];
     if (d.applicationDate) noteParts.push(`Application date: ${d.applicationDate}`);
@@ -1614,7 +1628,10 @@ export async function handlePartnershipAdminRequest(
       );
     }
     const syncedExtFromTransition = mapLifecycleToExtApprovalStatus(targetState);
-    if (syncedExtFromTransition && (await hasAutomationExtTable(db))) {
+    if (datePartnershipId !== null) {
+      statements.push({ sql: UPSERT_APPLICATION_DATE_SQL, params: [datePartnershipId, d.applicationDate, syncedExtFromTransition || 'pending'] });
+    }
+    if (syncedExtFromTransition && hasExtTable) {
       statements.push(
         partnership
           ? {
@@ -1660,6 +1677,7 @@ export async function handlePartnershipAdminRequest(
       simpleStatus: resolvedSimpleStatus,
       partnershipId: partnership?.id ?? null,
       applicationDate: d.applicationDate || null,
+      applicationDatePartnershipId: datePartnershipId,
       expectedResponseDate: d.expectedResponseDate || null,
       confirmationReference: referenceText || null,
       nextAction: d.nextAction || null,

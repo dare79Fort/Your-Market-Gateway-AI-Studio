@@ -16,7 +16,28 @@ import {
   escapeSafeCsvCell,
   validateLifecycleTransition,
 } from '../shared/partnerships/engine.ts';
+import { isValidApplicationDate, resolveApplicationDateRelationship } from '../shared/partnerships/applicationDate.ts';
 import { mapLifecycleToSimpleStatus } from '../shared/partnerships/types.ts';
+
+test('Application date scope resolves only the selected or sole relationship', () => {
+  const individual = { id: 20, submission_date: '2026-01-02' };
+  const corporate = { id: 21, submission_date: '2026-02-03' };
+  assert.equal(resolveApplicationDateRelationship([individual], null)?.submission_date, '2026-01-02');
+  assert.equal(resolveApplicationDateRelationship([individual, corporate], individual.id)?.submission_date, '2026-01-02');
+  assert.equal(resolveApplicationDateRelationship([individual, corporate], corporate.id)?.submission_date, '2026-02-03');
+  assert.equal(resolveApplicationDateRelationship([individual, corporate], null), undefined);
+  assert.equal(resolveApplicationDateRelationship([individual], corporate.id), undefined);
+  assert.equal(resolveApplicationDateRelationship([], null), undefined);
+  assert.equal(isValidApplicationDate('2028-02-29'), true);
+  assert.equal(isValidApplicationDate('2026-02-29'), false);
+  assert.equal(isValidApplicationDate('27/12/2026'), false);
+});
+
+function insertDateTestRelationship(db: Database.Database, brokerId: number, type: 'individual' | 'corporate'): number {
+  return Number(db.prepare(`INSERT INTO broker_partnerships
+    (broker_id, relationship_name, applicant_type, lifecycle_state, external_affiliate_id)
+    VALUES (?, ?, ?, 'application_preparation_pending', ?)`).run(brokerId, `Date test ${type}`, type, `test-${type}`).lastInsertRowid);
+}
 
 let server: http.Server;
 let baseUrl: string;
@@ -371,6 +392,13 @@ test('6. Simplified 10-status direct partnership workflow, optional tracking met
   assert.equal(apiActiveBlocked.status, 400);
   assert.match(apiActiveBlocked.data.error, /Active status/i);
 
+  // A date cannot be attached to a nonexistent relationship; status-only updates remain supported.
+  const missingRelationship = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
+    method: 'POST', token: superAdminToken, body: { simpleStatus: 'under_review', applicationDate: '2026-06-01' },
+  });
+  assert.equal(missingRelationship.status, 400);
+  const individualId = insertDateTestRelationship(db, pep.broker_id, 'individual');
+
   // Direct jump from Not Applied -> Under Review with optional tracking fields succeeds immediately
   const apiUnderReview = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
     method: 'POST',
@@ -387,6 +415,32 @@ test('6. Simplified 10-status direct partnership workflow, optional tracking met
   assert.equal(apiUnderReview.status, 200);
   assert.equal(apiUnderReview.data.simpleStatus, 'under_review');
   assert.equal(apiUnderReview.data.simpleStatusLabel, 'Under Review');
+  const savedDate = () => (db.prepare('SELECT submission_date FROM broker_partnership_automation_ext WHERE partnership_id = ?').get(individualId) as { submission_date: string }).submission_date;
+  assert.equal(savedDate(), '2026-06-01', 'Sole relationship date is written to the authoritative table');
+  const dateDossier = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}`, { token: superAdminToken });
+  assert.equal(dateDossier.data.relationships.find((r: any) => r.id === individualId).submission_date, '2026-06-01');
+  assert.equal(dateDossier.data.adminRecord.submission_date, '2026-06-01');
+
+  // Multiple relationships must be explicitly targeted; preserve unrelated data and dates.
+  const corporateId = insertDateTestRelationship(db, pep.broker_id, 'corporate');
+  db.prepare(`UPDATE broker_partnership_automation_ext SET application_reference = 'keep-reference', verification_status = 'fully_verified' WHERE partnership_id = ?`).run(individualId);
+  const changeDate = (body: Record<string, unknown>) => reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
+    method: 'POST', token: superAdminToken, body: { simpleStatus: 'under_review', ...body },
+  });
+  assert.equal((await changeDate({ applicationDate: '2026-06-03' })).status, 400);
+  assert.equal((await changeDate({ partnershipId: corporateId, applicationDate: '2026-02-30' })).status, 400);
+  assert.equal((await changeDate({ partnershipId: corporateId, applicationDate: '2026-06-05' })).status, 200);
+  assert.equal(savedDate(), '2026-06-01');
+  assert.equal((await changeDate({ partnershipId: individualId, applicationDate: '2026-06-02' })).status, 200);
+  assert.equal((await changeDate({ partnershipId: individualId, applicationDate: '' })).status, 200);
+  assert.equal((await changeDate({ partnershipId: individualId })).status, 200);
+  assert.equal(savedDate(), '2026-06-02');
+  const metadata = db.prepare('SELECT application_reference, verification_status FROM broker_partnership_automation_ext WHERE partnership_id = ?').get(individualId);
+  assert.deepEqual(metadata, { application_reference: 'keep-reference', verification_status: 'fully_verified' });
+  const multiple = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}`, { token: superAdminToken });
+  assert.equal(multiple.data.relationships.find((r: any) => r.id === corporateId).submission_date, '2026-06-05');
+  assert.equal(multiple.data.relationships.find((r: any) => r.id === individualId).submission_date, '2026-06-02');
+
 
   // Direct update to Approved succeeds and NEVER auto-publishes a public referral link
   const apiApproved = await reqJson(`/api/admin/partnerships/brokers/${pep.broker_id}/transition`, {
@@ -855,6 +909,8 @@ test('11. Phase 4A.1 Administration Security Hardening: noindex/no-store headers
   sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0003_phase4a_partnerships.sql'), 'utf8'));
   sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0004_phase4b_assisted_applications.sql'), 'utf8'));
 
+  sqlite.exec(fs.readFileSync(path.resolve(process.cwd(), 'cloudflare/d1/0005_phase4b3_automation_integrations.sql'), 'utf8'));
+
   const mockAssets: NonNullable<WorkerEnv['ASSETS']> = {
     async fetch() {
       return new Response('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -917,6 +973,7 @@ test('11. Phase 4A.1 Administration Security Hardening: noindex/no-store headers
   );
   assert.equal(wActiveBlocked.status, 400);
 
+  const workerDateRelationshipId = insertDateTestRelationship(sqlite, wPep.broker_id, 'individual');
   const wDirectApproved = await worker.fetch(
     new Request(`https://yourmarketgateway.com/api/admin/partnerships/brokers/${wPep.broker_id}/transition`, {
       method: 'POST',
@@ -935,6 +992,28 @@ test('11. Phase 4A.1 Administration Security Hardening: noindex/no-store headers
   assert.match(wDirectApproved.headers.get('x-robots-tag') || '', /noindex/);
   const wApprovedBody = (await wDirectApproved.json()) as any;
   assert.equal(wApprovedBody.simpleStatus, 'approved');
+  const workerDossier = async () => (await worker.fetch(
+    new Request(`https://yourmarketgateway.com/api/admin/partnerships/brokers/${wPep.broker_id}`, { headers: { Authorization: `Bearer ${token}` } }), workerEnv
+  )).json() as Promise<any>;
+  const workerTransition = (body: Record<string, unknown>) => worker.fetch(
+    new Request(`https://yourmarketgateway.com/api/admin/partnerships/brokers/${wPep.broker_id}/transition`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ simpleStatus: 'approved', ...body }),
+    }), workerEnv
+  );
+  assert.equal((await workerDossier()).adminRecord.submission_date, '2026-06-02');
+  const workerCorporateId = insertDateTestRelationship(sqlite, wPep.broker_id, 'corporate');
+  assert.equal((await workerTransition({ applicationDate: '2026-06-08' })).status, 400);
+  assert.equal((await workerTransition({ partnershipId: workerCorporateId, applicationDate: '2026-02-30' })).status, 400);
+  assert.equal((await workerTransition({ partnershipId: workerCorporateId, applicationDate: '2026-06-08' })).status, 200);
+  assert.equal((await workerTransition({ partnershipId: workerDateRelationshipId, applicationDate: '2026-06-04' })).status, 200);
+  assert.equal((await workerTransition({ partnershipId: workerDateRelationshipId, applicationDate: '' })).status, 200);
+  assert.equal((await workerTransition({ partnershipId: workerDateRelationshipId })).status, 200);
+  const workerUpdated = await workerDossier();
+  assert.equal(workerUpdated.relationships.find((r: any) => r.id === workerDateRelationshipId).submission_date, '2026-06-04');
+  assert.equal(workerUpdated.relationships.find((r: any) => r.id === workerCorporateId).submission_date, '2026-06-08');
+  assert.equal(workerUpdated.hasLivePublicLink, false);
+
 
   // Worker D1-backed login rate limiting: 8 failed attempts -> 9th returns 429
   for (let i = 0; i < 8; i++) {

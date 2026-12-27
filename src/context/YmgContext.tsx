@@ -1,3 +1,5 @@
+import { canonicalUrl } from '../../shared/seo/urls';
+import { useLocation } from 'react-router-dom';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiGet } from '../lib/api';
 import {
@@ -227,6 +229,7 @@ function upsertMeta(attr: 'name' | 'property', key: string, content: string) {
 }
 
 export function usePageMeta(title: string, description: string) {
+  const { pathname } = useLocation();
   useEffect(() => {
     const fullTitle = `${title} — Your Market Gateway`;
     document.title = fullTitle;
@@ -237,7 +240,7 @@ export function usePageMeta(title: string, description: string) {
     upsertMeta('name', 'twitter:description', description);
 
     if (typeof window !== 'undefined' && window.location) {
-      const canonicalHref = `${window.location.origin}${window.location.pathname}`;
+      const canonicalHref = canonicalUrl(pathname);
       upsertMeta('property', 'og:url', canonicalHref);
       let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
       if (!canonical) {
@@ -247,5 +250,5 @@ export function usePageMeta(title: string, description: string) {
       }
       canonical.href = canonicalHref;
     }
-  }, [title, description]);
+  }, [title, description, pathname]);
 }

@@ -737,19 +737,19 @@ test('9. Cloudflare Worker + Additive D1 Migration (0001 + 0002 + 0003) parity v
 });
 
 test('10. Simplified owner-controlled affiliate link lifecycle (Express): create, live reflection, update, suspend, reactivate, RBAC & preserved links', async () => {
-  // 1. Existing IC Markets, Blueberry Markets, and Tickmill affiliate links remain completely untouched
+  // 1. Existing IC Markets and Blueberry Markets preserved links remain untouched; Tickmill migrated to untracked official_website + managed link
   const pubIc = await reqJson('/api/public/brokers/ic-markets?country=GB');
   const pubBb = await reqJson('/api/public/brokers/blueberry-markets?country=GB');
   const pubTm = await reqJson('/api/public/brokers/tickmill?country=GB');
   assert.equal(pubIc.data.broker.official_website, 'https://ic.com/?camp=26058');
   assert.equal(pubBb.data.broker.official_website, 'https://portal.blueberrymarkets.com/rc/6gklvo990h');
-  assert.equal(pubTm.data.broker.official_website, 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
+  assert.equal(pubTm.data.broker.official_website, 'https://www.tickmill.com');
 
   // 2. Pick a published broker with no existing affiliate link (IG)
   const dash = await reqJson('/api/admin/partnerships/dashboard?q=ig', { token: superAdminToken });
   const ig = dash.data.brokers.find((b: any) => b.broker_slug === 'ig');
   assert.ok(ig);
-  assert.equal(dash.data.metrics.preservedExistingLinksCount, 3);
+  assert.equal(dash.data.metrics.preservedExistingLinksCount, 2);
 
   // 3. Unauthorized (401), researcher (403), and editor (403) cannot manage affiliate links
   const unauthPut = await reqJson(`/api/admin/partnerships/brokers/${ig.broker_id}/affiliate-link`, {

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { WorkerEnv, YmgAsyncDb } from './db.ts';
 import { parseJsonArray } from './crypto.ts';
 import { evaluateReferralLinkByCode, findSafePublicReferralForBroker } from './commercialEngine.ts';
-import { detectWorkerVisitorJurisdiction } from './geo.ts';
+import { detectWorkerVisitorJurisdiction, extractWorkerEdgeCountry } from './geo.ts';
 import { jsonResponse, readJsonBody, textResponse } from './http.ts';
 
 const contactSchema = z.object({
@@ -292,13 +292,17 @@ export async function handlePublicRequest(
     ]);
 
     const enabledBrokerIds = new Set((globalSwitch as any[]).map((r: { broker_id: number }) => r.broker_id));
+    const visitorEdgeCountry = extractWorkerEdgeCountry(request);
     const eligibleBrokers = await Promise.all(
       brokersRaw.map(async (row) => ({
         ...row,
         isLocallyRegulated: row.entity_home_jurisdiction_id === jId,
         products_available: parseJsonArray(row.products_available_json),
         referral: enabledBrokerIds.has(row.broker_id)
-          ? await findSafePublicReferralForBroker(db, row.broker_id, jId)
+          ? await findSafePublicReferralForBroker(db, row.broker_id, jId, null, 'retail', {
+              requestedCountryIso2: String(jurisdiction.iso2 || ''),
+              visitorCountryIso2: visitorEdgeCountry,
+            })
           : { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null },
       }))
     );
@@ -589,7 +593,12 @@ export async function handlePublicRequest(
               b.id,
               selectedJurisdiction ? Number(selectedJurisdiction.id) : null,
               product || null,
-              customerCategory
+              customerCategory,
+              {
+                requestedCountryIso2:
+                  (selectedJurisdiction?.iso2 ? String(selectedJurisdiction.iso2) : country) || null,
+                visitorCountryIso2: extractWorkerEdgeCountry(request),
+              }
             )
           : { commercialEligible: false, referralCode: null, disclosure: null, riskWarning: null };
 
@@ -776,7 +785,17 @@ export async function handlePublicRequest(
         : Promise.resolve(undefined),
     ]);
 
-    const referral = await findSafePublicReferralForBroker(db, broker.id, countryRow?.id ?? null);
+    const referral = await findSafePublicReferralForBroker(
+      db,
+      broker.id,
+      countryRow?.id ?? null,
+      null,
+      'retail',
+      {
+        requestedCountryIso2: country || null,
+        visitorCountryIso2: extractWorkerEdgeCountry(request),
+      }
+    );
 
     return jsonResponse({
       broker: {
@@ -890,7 +909,12 @@ export async function handlePublicRequest(
             b.id,
             jurisdiction?.id ?? null,
             null,
-            category
+            category,
+            {
+              requestedCountryIso2:
+                (jurisdiction?.iso2 ? String(jurisdiction.iso2) : country) || null,
+              visitorCountryIso2: extractWorkerEdgeCountry(request),
+            }
           );
 
           return {
@@ -1120,11 +1144,16 @@ export async function handlePublicRequest(
     return jsonResponse({ id: info.lastInsertRowid, status: 'received' }, 201);
   }
 
-  // 14. Server-Enforced 9-Gate Commercial Referral Redirect
+  // 14. Server-Enforced Commercial Referral Redirect Gate (with geographic & promotional exclusions)
   const referralMatch = method === 'GET' && pathname.match(/^\/api\/referrals\/go\/([^/]+)$/);
   if (referralMatch) {
     const code = decodeURIComponent(referralMatch[1]).trim();
-    const evaluation = await evaluateReferralLinkByCode(db, code);
+    const queryCountry = (url.searchParams.get('country') || '').trim().toUpperCase() || null;
+    const visitorCountry = extractWorkerEdgeCountry(request);
+    const evaluation = await evaluateReferralLinkByCode(db, code, {
+      requestedCountryIso2: queryCountry,
+      visitorCountryIso2: visitorCountry,
+    });
     if (!evaluation.allowed || !evaluation.destinationUrl || !evaluation.linkId) {
       return jsonResponse(
         {

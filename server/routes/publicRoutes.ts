@@ -8,7 +8,10 @@ import {
   evaluateReferralLinkByCode,
   findSafePublicReferralForBroker,
 } from '../services/commercialEngine.ts';
-import { detectVisitorJurisdiction } from '../services/geoLocation.ts';
+import {
+  detectVisitorJurisdiction,
+  extractCountryFromHeaders,
+} from '../services/geoLocation.ts';
 import { getReferenceFxRates } from '../services/marketFeeds.ts';
 
 export function createPublicRouter(db: Database.Database): Router {
@@ -271,7 +274,10 @@ export function createPublicRouter(db: Database.Database): Router {
         ...row,
         isLocallyRegulated: row.entity_home_jurisdiction_id === jId,
         products_available: parseJsonArray(row.products_available_json),
-        referral: findSafePublicReferralForBroker(db, row.broker_id, jId),
+        referral: findSafePublicReferralForBroker(db, row.broker_id, jId, null, 'retail', {
+          requestedCountryIso2: String(jurisdiction.iso2 || ''),
+          visitorCountryIso2: extractCountryFromHeaders(req.headers),
+        }),
       }));
 
     const evidence = db
@@ -526,7 +532,12 @@ export function createPublicRouter(db: Database.Database): Router {
         b.id,
         selectedJurisdiction ? Number(selectedJurisdiction.id) : null,
         product || null,
-        customerCategory
+        customerCategory,
+        {
+          requestedCountryIso2:
+            (selectedJurisdiction?.iso2 ? String(selectedJurisdiction.iso2) : country) || null,
+          visitorCountryIso2: extractCountryFromHeaders(req.headers),
+        }
       );
 
       return {
@@ -726,7 +737,10 @@ export function createPublicRouter(db: Database.Database): Router {
       selectedJurisdictionId = j?.id ?? null;
     }
 
-    const referral = findSafePublicReferralForBroker(db, broker.id, selectedJurisdictionId);
+    const referral = findSafePublicReferralForBroker(db, broker.id, selectedJurisdictionId, null, 'retail', {
+      requestedCountryIso2: country || null,
+      visitorCountryIso2: extractCountryFromHeaders(req.headers),
+    });
 
     res.json({
       broker: {
@@ -803,7 +817,10 @@ export function createPublicRouter(db: Database.Database): Router {
           .prepare('SELECT * FROM trading_accounts WHERE broker_id = ?')
           .all(b.id) as any[];
         const primaryAccount = accounts[0] || null;
-        const referral = findSafePublicReferralForBroker(db, b.id, jurisdiction?.id ?? null, null, category);
+        const referral = findSafePublicReferralForBroker(db, b.id, jurisdiction?.id ?? null, null, category, {
+          requestedCountryIso2: (jurisdiction?.iso2 ? String(jurisdiction.iso2) : country) || null,
+          visitorCountryIso2: extractCountryFromHeaders(req.headers),
+        });
 
         return {
           id: b.id,
@@ -1019,10 +1036,16 @@ export function createPublicRouter(db: Database.Database): Router {
   });
 
   // SERVER-ENFORCED COMMERCIAL REFERRAL REDIRECT GATE
-  // Strictly verifies all 9 mandatory conditions; returns 403 and NEVER leaks disabled destinations.
+  // Strictly verifies all mandatory commercial, geographic, and promotional restriction checks;
+  // returns 403 and NEVER leaks disabled or restricted destinations.
   router.get('/api/referrals/go/:code', (req, res) => {
     const code = String(req.params.code || '').trim();
-    const evaluation = evaluateReferralLinkByCode(db, code);
+    const queryCountry = typeof req.query.country === 'string' ? req.query.country.trim().toUpperCase() : null;
+    const visitorCountry = extractCountryFromHeaders(req.headers);
+    const evaluation = evaluateReferralLinkByCode(db, code, {
+      requestedCountryIso2: queryCountry,
+      visitorCountryIso2: visitorCountry,
+    });
 
     if (!evaluation.allowed || !evaluation.destinationUrl || !evaluation.linkId) {
       res.status(403).json({

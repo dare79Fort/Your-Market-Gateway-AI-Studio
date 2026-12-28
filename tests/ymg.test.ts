@@ -106,7 +106,7 @@ test('2. Jurisdiction-aware discovery enforces US CFD restrictions & UK entity m
 
   const tickmill = await reqJson('/api/public/brokers/tickmill?country=GB');
   assert.equal(tickmill.status, 200);
-  assert.equal(tickmill.json.broker.official_website, 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
+  assert.equal(tickmill.json.broker.official_website, 'https://www.tickmill.com');
 
   const bbm = await reqJson('/api/public/brokers/blueberry-markets?country=AU');
   assert.equal(bbm.status, 200);

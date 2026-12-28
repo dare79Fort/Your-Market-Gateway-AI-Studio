@@ -429,8 +429,12 @@ test('4B1-2. Express & Cloudflare Worker API parity on diagnostics, owner activa
     const preservedUrls = payload.preservedExistingLinks.map((p: any) => p.official_website);
     assert.ok(preservedUrls.includes('https://ic.com/?camp=26058'));
     assert.ok(preservedUrls.includes('https://portal.blueberrymarkets.com/rc/6gklvo990h'));
-    assert.ok(preservedUrls.includes('https://go.tickmill.com/visit/?bta=37570&brand=tickmill'));
   }
+  assert.ok(
+    !expAct.json.preservedExistingLinks
+      .map((p: any) => p.official_website)
+      .includes('https://go.tickmill.com/visit/?bta=37570&brand=tickmill')
+  );
 
   for (const affPayload of [expAff.json, wrkAff.json]) {
     assert.ok(Array.isArray(affPayload.links) && affPayload.links.length > 0);
@@ -502,8 +506,12 @@ test('4B1-2. Express & Cloudflare Worker API parity on diagnostics, owner activa
     const urls = afterPayload.preservedExistingLinks.map((p: any) => p.official_website);
     assert.ok(urls.includes('https://ic.com/?camp=26058'));
     assert.ok(urls.includes('https://portal.blueberrymarkets.com/rc/6gklvo990h'));
-    assert.ok(urls.includes('https://go.tickmill.com/visit/?bta=37570&brand=tickmill'));
   }
+  assert.ok(
+    !expAfterKill.json.preservedExistingLinks
+      .map((p: any) => p.official_website)
+      .includes('https://go.tickmill.com/visit/?bta=37570&brand=tickmill')
+  );
 });
 
 test('4B1-3. Applicable geographical and product restrictions suppress commercial referrals in Express and Worker', async () => {

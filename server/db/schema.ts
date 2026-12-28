@@ -1332,6 +1332,28 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: 'tickmill_managed_referral_and_programme_country_exclusions',
+    up: (db) => {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS affiliate_programme_country_exclusions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          programme_id INTEGER NOT NULL REFERENCES affiliate_programmes(id) ON DELETE CASCADE,
+          broker_id INTEGER NOT NULL REFERENCES brokers(id) ON DELETE CASCADE,
+          country_iso2 TEXT NOT NULL,
+          restriction_reason TEXT NOT NULL DEFAULT '',
+          evidence_reference TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(programme_id, country_iso2)
+        );
+        CREATE INDEX IF NOT EXISTS idx_apce_broker_iso2
+          ON affiliate_programme_country_exclusions (broker_id, country_iso2);
+        CREATE INDEX IF NOT EXISTS idx_apce_programme_iso2
+          ON affiliate_programme_country_exclusions (programme_id, country_iso2);
+      `);
+    },
+  },
 ];
 
 export function initDatabase(

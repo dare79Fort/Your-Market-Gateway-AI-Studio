@@ -593,7 +593,14 @@ test('4B6-6. Preserves existing affiliate links (IC Markets, Blueberry Markets, 
   const map = new Map(brokers.map((b) => [b.slug, b.official_website]));
   assert.equal(map.get('ic-markets'), 'https://ic.com/?camp=26058');
   assert.equal(map.get('blueberry-markets'), 'https://portal.blueberrymarkets.com/rc/6gklvo990h');
-  assert.equal(map.get('tickmill'), 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
+  assert.equal(map.get('tickmill'), 'https://www.tickmill.com');
+  const tmManaged = db
+    .prepare(
+      `SELECT rl.destination_url FROM referral_links rl
+       JOIN brokers b ON b.id = rl.broker_id WHERE b.slug = 'tickmill' LIMIT 1`
+    )
+    .get() as { destination_url: string } | undefined;
+  assert.equal(tmManaged?.destination_url, 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
 
   // Verify BlackBull Cellxpert postback still functions seamlessly on both Express & Worker
   const pbUrl =

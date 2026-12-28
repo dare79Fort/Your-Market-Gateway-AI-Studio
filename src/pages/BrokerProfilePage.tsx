@@ -152,7 +152,9 @@ export function BrokerProfilePage() {
             </button>
             {referral?.commercialEligible && referral.referralCode ? (
               <a
-                href={`/api/referrals/go/${encodeURIComponent(referral.referralCode)}`}
+                href={`/api/referrals/go/${encodeURIComponent(referral.referralCode)}${
+                  selectedCountry ? `?country=${encodeURIComponent(selectedCountry)}` : ''
+                }`}
                 target="_blank"
                 rel="noopener noreferrer sponsored"
                 onClick={() =>

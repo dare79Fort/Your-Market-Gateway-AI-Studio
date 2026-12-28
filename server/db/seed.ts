@@ -9,6 +9,7 @@ import { SEED_CORPORATE_GROUPS, SEED_BROKERS } from './seedBrokers.ts';
 import { seedPartnershipsIfEmpty } from './seedPartnerships.ts';
 import { seedIntegrationsIfEmpty } from './seedIntegrations.ts';
 import { seedJurisdictionCoverageExpansion } from './seedJurisdictionCoverage.ts';
+import { seedTickmillManagedReferralMigration } from './seedTickmillMigration.ts';
 import {
   SEED_CORPORATE_GROUPS_BATCH1,
   SEED_BROKERS_BATCH1,
@@ -498,10 +499,9 @@ export function seedDatabaseIfEmpty(
       archiveExcludedBroker.run(slug);
     }
 
-    // Sync owner-provided direct referral URLs for existing databases
+    // Sync owner-provided direct referral URLs for existing preserved-link brokers (IC Markets & Blueberry Markets unchanged; Tickmill migrated to managed referral link)
     const OWNER_DIRECT_REFERRALS = [
       { brokerSlug: 'ic-markets', groupSlug: 'ic-markets-group', url: 'https://ic.com/?camp=26058' },
-      { brokerSlug: 'tickmill', groupSlug: 'tickmill-group', url: 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill' },
       { brokerSlug: 'blueberry-markets', groupSlug: 'blueberry-markets-group', url: 'https://portal.blueberrymarkets.com/rc/6gklvo990h' },
     ];
     const updateBrokerUrl = db.prepare(
@@ -574,6 +574,9 @@ export function seedDatabaseIfEmpty(
 
   // 11. Phase 4A Global Affiliate Intelligence & Partnership Management (additive, idempotent)
   seedPartnershipsIfEmpty(db);
+
+  // 11b. Tickmill Managed Commercial Referral Migration (additive, idempotent; preserves ID 37570 & existing partnership)
+  seedTickmillManagedReferralMigration(db);
 
   // 12. Phase 4B.3 Universal Affiliate Integrations & Broker API Discovery (additive, idempotent)
   if (opts?.includeIntegrations !== false) {

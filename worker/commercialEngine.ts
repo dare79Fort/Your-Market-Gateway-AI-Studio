@@ -5,6 +5,21 @@ import {
   hasBjeGovernanceColumns,
   isJurisdictionReferralBlocked,
 } from '../shared/governance/eligibilityEngine.ts';
+import { REGIONAL_FALLBACK_MAP } from '../shared/geoMaps.ts';
+
+const IGNORED_ISO2_CODES = new Set(['ZZ', 'XX', 'T1', 'A1', 'A2', 'O1']);
+
+export interface ReferralVisitorContext {
+  requestedCountryIso2?: string | null;
+  visitorCountryIso2?: string | null;
+}
+
+function normalizeCountryIso2(value: string | null | undefined): string | null {
+  if (!value || typeof value !== 'string') return null;
+  const code = value.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code) || IGNORED_ISO2_CODES.has(code)) return null;
+  return code;
+}
 
 export const DEFAULT_AFFILIATE_DISCLOSURE =
   `Affiliate disclosure: ${CORPORATE_INFO.platformName} (operated by ${CORPORATE_INFO.operatorShortCitation}) may earn a referral fee if you open an account via an enabled partner link. Commercial relationships do not influence our independent research, regulatory assessments, or broker rankings.`;
@@ -174,12 +189,159 @@ export async function evaluateReferralLinkById(
   return evaluateRow(row);
 }
 
+async function hasCountryExclusionsTable(db: YmgAsyncDb): Promise<boolean> {
+  try {
+    const row = await db.get<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_programme_country_exclusions'"
+    );
+    return Boolean(row);
+  } catch {
+    return false;
+  }
+}
+
+export async function checkJurisdictionReferralRestrictions(
+  db: YmgAsyncDb,
+  params: {
+    brokerId: number;
+    programmeId?: number | null;
+    jurisdictionId?: number | null;
+    productSlug?: string | null;
+    customerCategory?: string;
+    requestedCountryIso2?: string | null;
+    visitorCountryIso2?: string | null;
+  }
+): Promise<{ blocked: boolean; reason: string | null }> {
+  const customerCategory = params.customerCategory || 'retail';
+  const candidateIso2s = new Set<string>();
+  const reqIso2 = normalizeCountryIso2(params.requestedCountryIso2);
+  const visIso2 = normalizeCountryIso2(params.visitorCountryIso2);
+  if (reqIso2) candidateIso2s.add(reqIso2);
+  if (visIso2) candidateIso2s.add(visIso2);
+
+  let selectedJur: { id: number; iso2: string; research_status: string } | undefined;
+  if (params.jurisdictionId) {
+    selectedJur = await db.get<{ id: number; iso2: string; research_status: string }>(
+      'SELECT id, iso2, research_status FROM jurisdictions WHERE id = ?',
+      params.jurisdictionId
+    );
+    if (selectedJur?.iso2) {
+      candidateIso2s.add(selectedJur.iso2.toUpperCase());
+    }
+  }
+
+  // 1. Check programme/broker explicit excluded ISO2 countries (covers both DB & non-DB markets like ES, FR, PT, PK, BD)
+  if (candidateIso2s.size > 0 && (await hasCountryExclusionsTable(db))) {
+    const isoList = Array.from(candidateIso2s);
+    const placeholders = isoList.map(() => '?').join(',');
+    const exclRow = params.programmeId
+      ? await db.get<{ country_iso2: string; restriction_reason: string }>(
+          `SELECT country_iso2, restriction_reason
+           FROM affiliate_programme_country_exclusions
+           WHERE (programme_id = ? OR broker_id = ?) AND UPPER(country_iso2) IN (${placeholders})
+           LIMIT 1`,
+          params.programmeId,
+          params.brokerId,
+          ...isoList
+        )
+      : await db.get<{ country_iso2: string; restriction_reason: string }>(
+          `SELECT country_iso2, restriction_reason
+           FROM affiliate_programme_country_exclusions
+           WHERE broker_id = ? AND UPPER(country_iso2) IN (${placeholders})
+           LIMIT 1`,
+          params.brokerId,
+          ...isoList
+        );
+
+    if (exclRow) {
+      return {
+        blocked: true,
+        reason:
+          exclRow.restriction_reason ||
+          `Country ${exclRow.country_iso2} is an excluded market under affiliate programme promotional restrictions.`,
+      };
+    }
+  }
+
+  // 2. Check DB jurisdiction & broker_jurisdiction_eligibility rules for each candidate country
+  const hasAffPromoCol = await hasBjeGovernanceColumns(db);
+  const checkJurRow = async (jur: { id: number; iso2: string; research_status: string }) => {
+    const bje = await db.get<{
+      eligibility_status: string;
+      products_available_json: string;
+      affiliate_promotion_status?: string;
+    }>(
+      `SELECT eligibility_status, products_available_json${hasAffPromoCol ? ', affiliate_promotion_status' : ''}
+       FROM broker_jurisdiction_eligibility
+       WHERE broker_id = ? AND jurisdiction_id = ? AND customer_category = ?
+       LIMIT 1`,
+      params.brokerId,
+      jur.id,
+      customerCategory
+    );
+
+    return isJurisdictionReferralBlocked({
+      jurisdictionIso2: jur.iso2,
+      jurisdictionResearchStatus: jur.research_status,
+      eligibilityStatus: bje?.eligibility_status,
+      affiliatePromotionStatus: bje?.affiliate_promotion_status,
+      productsAvailableJson: bje?.products_available_json,
+      productSlug: params.productSlug,
+    });
+  };
+
+  const checkedJurIds = new Set<number>();
+  if (selectedJur) {
+    checkedJurIds.add(selectedJur.id);
+    const block = await checkJurRow(selectedJur);
+    if (block.blocked) return block;
+  }
+
+  for (const iso2 of candidateIso2s) {
+    const jur = await db.get<{ id: number; iso2: string; research_status: string }>(
+      'SELECT id, iso2, research_status FROM jurisdictions WHERE UPPER(iso2) = UPPER(?)',
+      iso2
+    );
+
+    if (jur) {
+      if (!checkedJurIds.has(jur.id)) {
+        checkedJurIds.add(jur.id);
+        const block = await checkJurRow(jur);
+        if (block.blocked) return block;
+      }
+    } else {
+      const regionalIso2 = REGIONAL_FALLBACK_MAP[iso2];
+      if (regionalIso2) {
+        const regJur = await db.get<{ id: number; iso2: string; research_status: string }>(
+          'SELECT id, iso2, research_status FROM jurisdictions WHERE UPPER(iso2) = UPPER(?)',
+          regionalIso2
+        );
+        if (regJur && regJur.research_status === 'restricted') {
+          return {
+            blocked: true,
+            reason: `Visitor country ${iso2} maps to restricted jurisdiction ${regJur.iso2}; commercial referral links are suppressed.`,
+          };
+        }
+      }
+    }
+  }
+
+  return { blocked: false, reason: null };
+}
+
 export async function evaluateReferralLinkByCode(
   db: YmgAsyncDb,
-  referralCode: string
+  referralCode: string,
+  visitorContext?: ReferralVisitorContext
 ): Promise<ReferralEvaluationResult> {
-  const found = await db.get<{ id: number }>(
-    'SELECT id FROM referral_links WHERE referral_code = ?',
+  const found = await db.get<{
+    id: number;
+    programme_id: number;
+    broker_id: number;
+    jurisdiction_id: number;
+    customer_category: string;
+  }>(
+    'SELECT id, programme_id, broker_id, jurisdiction_id, customer_category FROM referral_links WHERE referral_code = ?',
     referralCode
   );
 
@@ -207,7 +369,48 @@ export async function evaluateReferralLinkByCode(
     };
   }
 
-  return evaluateReferralLinkById(db, found.id);
+  const baseEval = await evaluateReferralLinkById(db, found.id);
+  if (!baseEval.allowed) {
+    return baseEval;
+  }
+
+  // Enforce geographic & affiliate promotional restrictions on direct redirect endpoints (/api/referrals/go/:code)
+  const geoBlock = await checkJurisdictionReferralRestrictions(db, {
+    brokerId: found.broker_id,
+    programmeId: found.programme_id,
+    jurisdictionId:
+      visitorContext?.requestedCountryIso2 || visitorContext?.visitorCountryIso2
+        ? null
+        : found.jurisdiction_id,
+    customerCategory: found.customer_category,
+    requestedCountryIso2: visitorContext?.requestedCountryIso2,
+    visitorCountryIso2: visitorContext?.visitorCountryIso2,
+  });
+
+  if (geoBlock.blocked) {
+    const reason = geoBlock.reason || 'Commercial referral is restricted in this jurisdiction.';
+    return {
+      ...baseEval,
+      allowed: false,
+      statusSummary: 'restricted',
+      reasons: [...baseEval.reasons, reason],
+      checks: [
+        ...baseEval.checks,
+        {
+          check: 'Jurisdiction & Promotional Restrictions',
+          passed: false,
+          category: 'restriction',
+          detail: reason,
+        },
+      ],
+      referralCode: null,
+      destinationUrl: null,
+      disclosure: null,
+      riskWarning: null,
+    };
+  }
+
+  return baseEval;
 }
 
 /**
@@ -331,37 +534,26 @@ export async function findSafePublicReferralForBroker(
   brokerId: number,
   jurisdictionId?: number | null,
   productSlug?: string | null,
-  customerCategory = 'retail'
+  customerCategory = 'retail',
+  visitorContext?: ReferralVisitorContext
 ): Promise<{
   commercialEligible: boolean;
   referralCode: string | null;
   disclosure: string | null;
   riskWarning: string | null;
 }> {
-  if (jurisdictionId) {
-    const hasAffPromoCol = await hasBjeGovernanceColumns(db);
-    const [jur, bje] = await Promise.all([
-      db.get<{ research_status: string }>(
-        'SELECT research_status FROM jurisdictions WHERE id = ?',
-        jurisdictionId
-      ),
-      db.get<{ eligibility_status: string; products_available_json: string; affiliate_promotion_status?: string }>(
-        `SELECT eligibility_status, products_available_json${hasAffPromoCol ? ', affiliate_promotion_status' : ''}
-         FROM broker_jurisdiction_eligibility
-         WHERE broker_id = ? AND jurisdiction_id = ? AND customer_category = ?
-         LIMIT 1`,
-        brokerId,
-        jurisdictionId,
-        customerCategory
-      ),
-    ]);
-
-    const blockCheck = isJurisdictionReferralBlocked({
-      jurisdictionResearchStatus: jur?.research_status,
-      eligibilityStatus: bje?.eligibility_status,
-      affiliatePromotionStatus: bje?.affiliate_promotion_status,
-      productsAvailableJson: bje?.products_available_json,
+  if (
+    jurisdictionId ||
+    visitorContext?.requestedCountryIso2 ||
+    visitorContext?.visitorCountryIso2
+  ) {
+    const blockCheck = await checkJurisdictionReferralRestrictions(db, {
+      brokerId,
+      jurisdictionId,
       productSlug,
+      customerCategory,
+      requestedCountryIso2: visitorContext?.requestedCountryIso2,
+      visitorCountryIso2: visitorContext?.visitorCountryIso2,
     });
     if (blockCheck.blocked) {
       return {

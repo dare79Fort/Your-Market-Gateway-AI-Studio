@@ -72,9 +72,11 @@ export interface JurisdictionReferralDecisionInput {
   brokerPublicationStatus: string;
   brokerOfficialWebsite?: string | null;
   jurisdictionName: string;
+  jurisdictionIso2?: string | null;
   jurisdictionResearchStatus: string;
   clientEligibilityStatus: ClientEligibilityStatus;
   affiliatePromotionStatus: AffiliatePromotionStatus;
+  excludedCountryIso2s?: string[];
   productsAvailable: string[];
   requestedProductSlug?: string | null;
   candidateLinks: Array<{
@@ -156,6 +158,25 @@ export function evaluateEffectiveJurisdictionReferral(
       label: 'Suppressed (Affiliate Promotion Restricted)',
       reasons: [
         `Affiliate commercial promotion is explicitly restricted for ${input.jurisdictionName}.`,
+      ],
+      referralCode: null,
+      selectedLinkId: null,
+      hasSavedUnpublishedLink,
+    };
+  }
+
+  const normalizedIso2 = (input.jurisdictionIso2 || '').trim().toUpperCase();
+  if (
+    normalizedIso2 &&
+    Array.isArray(input.excludedCountryIso2s) &&
+    input.excludedCountryIso2s.some((c) => c.trim().toUpperCase() === normalizedIso2)
+  ) {
+    return {
+      allowed: false,
+      availability: 'suppressed',
+      label: 'Suppressed (Affiliate Promotion Restricted)',
+      reasons: [
+        `${input.jurisdictionName} (${normalizedIso2}) is an excluded market under affiliate programme promotional restrictions.`,
       ],
       referralCode: null,
       selectedLinkId: null,
@@ -298,12 +319,25 @@ export function evaluateEffectiveJurisdictionReferral(
  * so both interfaces enforce identical restriction semantics.
  */
 export function isJurisdictionReferralBlocked(params: {
+  jurisdictionIso2?: string | null;
   jurisdictionResearchStatus?: string | null;
   eligibilityStatus?: string | null;
   affiliatePromotionStatus?: string | null;
+  excludedCountryIso2s?: string[];
   productsAvailableJson?: string | null;
   productSlug?: string | null;
 }): { blocked: boolean; reason: string | null } {
+  const normalizedIso2 = (params.jurisdictionIso2 || '').trim().toUpperCase();
+  if (
+    normalizedIso2 &&
+    Array.isArray(params.excludedCountryIso2s) &&
+    params.excludedCountryIso2s.some((c) => c.trim().toUpperCase() === normalizedIso2)
+  ) {
+    return {
+      blocked: true,
+      reason: `Country ${normalizedIso2} is an excluded market under affiliate programme promotional restrictions.`,
+    };
+  }
   if (params.jurisdictionResearchStatus === 'restricted') {
     return { blocked: true, reason: 'Jurisdiction research status is restricted.' };
   }
@@ -620,6 +654,21 @@ export async function getBrokerJurisdictionEligibilityMatrix(
 
   const openTaskCountByJur = new Map<number, number>();
   const pendingPropCountByJur = new Map<number, number>();
+  const excludedCountryReasonByIso2 = new Map<string, string>();
+  try {
+    const exclRows = await db.all<{ country_iso2: string; restriction_reason: string }>(
+      `SELECT UPPER(country_iso2) as country_iso2, restriction_reason
+       FROM affiliate_programme_country_exclusions
+       WHERE broker_id = ?`,
+      brokerId
+    );
+    for (const r of exclRows) {
+      excludedCountryReasonByIso2.set(r.country_iso2.toUpperCase(), r.restriction_reason || '');
+    }
+  } catch {
+    // pre-0009 compatibility
+  }
+  const excludedCountryIso2s = Array.from(excludedCountryReasonByIso2.keys());
   try {
     const taskCounts = await db.all<{ jurisdiction_id: number; c: number }>(
       `SELECT jurisdiction_id, COUNT(*) as c FROM evidence_review_tasks
@@ -676,9 +725,11 @@ export async function getBrokerJurisdictionEligibilityMatrix(
     const clientStatus: ClientEligibilityStatus = (bje?.eligibility_status as ClientEligibilityStatus) || 'unverified';
     const productsAvailable = parseJsonStringArray(bje?.products_available_json);
 
+    const iso2Upper = j.iso2.toUpperCase();
+    const isCountryExcluded = excludedCountryReasonByIso2.has(iso2Upper);
     const affPromo = resolveAffiliatePromotionStatus({
-      explicitStatus: bje?.affiliate_promotion_status,
-      commercialPromotionPermitted: bje?.commercial_promotion_permitted,
+      explicitStatus: isCountryExcluded ? 'restricted' : bje?.affiliate_promotion_status,
+      commercialPromotionPermitted: isCountryExcluded ? 0 : bje?.commercial_promotion_permitted,
       clientEligibilityStatus: clientStatus,
       jurisdictionResearchStatus: j.research_status,
     });
@@ -695,9 +746,11 @@ export async function getBrokerJurisdictionEligibilityMatrix(
       brokerPublicationStatus: broker.publication_status,
       brokerOfficialWebsite: broker.official_website,
       jurisdictionName: j.name,
+      jurisdictionIso2: j.iso2,
       jurisdictionResearchStatus: j.research_status,
       clientEligibilityStatus: clientStatus,
       affiliatePromotionStatus: affPromo.status,
+      excludedCountryIso2s,
       productsAvailable,
       candidateLinks: rankedLinks,
       todayIso: today,
@@ -768,6 +821,7 @@ export async function getBrokerJurisdictionEligibilityMatrix(
     const commercialRestrictions = Array.from(
       new Set(
         [
+          (excludedCountryReasonByIso2.get(iso2Upper) || '').trim(),
           (bje?.commercial_restrictions_note || '').trim(),
           (j.marketing_restrictions || '').trim(),
           ...programmeRestrictions,

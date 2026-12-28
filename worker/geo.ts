@@ -33,18 +33,26 @@ function extractCountryFromLanguage(langHeader: string | null): string | null {
   return null;
 }
 
-export async function detectWorkerVisitorJurisdiction(db: YmgAsyncDb, request: Request) {
-  const url = new URL(request.url);
+export function extractWorkerEdgeCountry(request: Request): string | null {
   const cfCountry = normalizeIso2(
     (request as Request & { cf?: { country?: string } }).cf?.country
   );
-  const headerCountry =
+  return (
     cfCountry ||
     normalizeIso2(request.headers.get('cf-ipcountry')) ||
     normalizeIso2(request.headers.get('x-appengine-country')) ||
+    normalizeIso2(request.headers.get('x-vercel-ip-country')) ||
+    normalizeIso2(request.headers.get('cloudfront-viewer-country')) ||
+    normalizeIso2(request.headers.get('fastly-client-country')) ||
     normalizeIso2(request.headers.get('x-client-country')) ||
     normalizeIso2(request.headers.get('x-geo-country')) ||
-    normalizeIso2(request.headers.get('x-country-code'));
+    normalizeIso2(request.headers.get('x-country-code'))
+  );
+}
+
+export async function detectWorkerVisitorJurisdiction(db: YmgAsyncDb, request: Request) {
+  const url = new URL(request.url);
+  const headerCountry = extractWorkerEdgeCountry(request);
 
   let detectedIso2: string | null = null;
   let source: 'edge_header' | 'timezone' | 'locale' | 'default' = 'default';

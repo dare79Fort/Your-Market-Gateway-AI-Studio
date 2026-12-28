@@ -266,19 +266,20 @@ test('4B3-2. External Assistant API authentication, scoping, single/batch update
   const bySlug = new Map(preservedBrokerUrls.map((r) => [r.slug, r.official_website]));
   assert.equal(bySlug.get('ic-markets'), 'https://ic.com/?camp=26058');
   assert.equal(bySlug.get('blueberry-markets'), 'https://portal.blueberrymarkets.com/rc/6gklvo990h');
-  assert.equal(bySlug.get('tickmill'), 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
+  assert.equal(bySlug.get('tickmill'), 'https://www.tickmill.com');
 
   const preservedReferralLinks = db
     .prepare(
       `SELECT b.slug, rl.destination_url
        FROM referral_links rl
        JOIN brokers b ON b.id = rl.broker_id
-       WHERE b.slug IN ('ic-markets', 'blueberry-markets')`
+       WHERE b.slug IN ('ic-markets', 'blueberry-markets', 'tickmill')`
     )
     .all() as Array<{ slug: string; destination_url: string }>;
   const refBySlug = new Map(preservedReferralLinks.map((r) => [r.slug, r.destination_url]));
   assert.equal(refBySlug.get('ic-markets'), 'https://ic.com/?camp=26058');
   assert.equal(refBySlug.get('blueberry-markets'), 'https://portal.blueberrymarkets.com/rc/6gklvo990h');
+  assert.equal(refBySlug.get('tickmill'), 'https://go.tickmill.com/visit/?bta=37570&brand=tickmill');
 
   // Revoke rwToken and confirm immediate rejection
   const revokeRes = await reqJson('DELETE', `/api/admin/integrations/assistant-tokens/${rwTokenId}`, {

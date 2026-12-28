@@ -295,6 +295,13 @@ export function BrokersDirectoryPage() {
                           {ctx ? formatEligibilityLabel(ctx.eligibilityStatus) : 'Unverified'}
                         </p>
                         <p className="text-[#5A6577] mt-0.5">{ctx?.applicableLegalEntity}</p>
+                        {ctx?.eligibilityStatus === 'verified_available' && (
+                          <p className={`text-[11px] mt-0.5 font-medium ${ctx.isLocallyRegulated ? 'text-[#146C43]' : 'text-[#365B78]'}`}>
+                            {ctx.isLocallyRegulated
+                              ? `Locally regulated (${ctx.regulator})`
+                              : `Cross-border overseas entity (${ctx.entityHomeCountry || ctx.regulator})`}
+                          </p>
+                        )}
                       </div>
                       <div>
                         <p className="text-[#5A6577]">Verified Regulators ({b.entitiesCount} entities)</p>

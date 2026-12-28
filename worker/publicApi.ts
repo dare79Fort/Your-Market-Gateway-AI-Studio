@@ -250,6 +250,7 @@ export async function handlePublicRequest(
            b.id as broker_id, b.slug as broker_slug, b.name as broker_name, b.brand_monogram,
            b.admission_status, b.headquarters, b.founded_year,
            le.id as legal_entity_id, le.legal_name, le.jurisdiction_id as entity_home_jurisdiction_id,
+           ej.name as entity_home_country_name, ej.iso2 as entity_home_country_iso2,
            le.negative_balance_protection, le.compensation_scheme,
            rl.licence_number, rl.status as licence_status,
            reg.abbreviation as regulator_abbr, reg.slug as regulator_slug,
@@ -258,6 +259,7 @@ export async function handlePublicRequest(
          FROM broker_jurisdiction_eligibility bje
          JOIN brokers b ON b.id = bje.broker_id
          LEFT JOIN legal_entities le ON le.id = bje.legal_entity_id
+         LEFT JOIN jurisdictions ej ON ej.id = le.jurisdiction_id
          LEFT JOIN regulatory_licences rl ON rl.legal_entity_id = le.id
          LEFT JOIN regulators reg ON reg.id = rl.regulator_id
          WHERE bje.jurisdiction_id = ? AND b.publication_status = 'published'
@@ -452,10 +454,13 @@ export async function handlePublicRequest(
         ),
         selectedJurisdiction
           ? db.all<any>(
-              `SELECT bje.*, le.legal_name, le.negative_balance_protection, le.compensation_scheme,
+              `SELECT bje.*, le.legal_name, le.jurisdiction_id as entity_home_jurisdiction_id,
+                      ej.name as entity_home_country_name, ej.iso2 as entity_home_country_iso2,
+                      le.negative_balance_protection, le.compensation_scheme,
                       rl.licence_number, r.abbreviation as regulator_abbr
                FROM broker_jurisdiction_eligibility bje
                LEFT JOIN legal_entities le ON le.id = bje.legal_entity_id
+               LEFT JOIN jurisdictions ej ON ej.id = le.jurisdiction_id
                LEFT JOIN regulatory_licences rl ON rl.legal_entity_id = le.id
                LEFT JOIN regulators r ON r.id = rl.regulator_id
                WHERE bje.jurisdiction_id = ? AND bje.customer_category = ?`,
@@ -518,11 +523,18 @@ export async function handlePublicRequest(
           const el = eligibilityByBroker.get(b.id);
           if (el) {
             const availableProducts = parseJsonArray<string>(el.products_available_json);
+            const isLocallyRegulated =
+              el.entity_home_jurisdiction_id !== null &&
+              el.entity_home_jurisdiction_id !== undefined &&
+              Number(el.entity_home_jurisdiction_id) === Number(selectedJurisdiction.id);
             jurisdictionContext = {
               jurisdictionIso2: selectedJurisdiction.iso2,
               jurisdictionName: selectedJurisdiction.name,
               eligibilityStatus: el.eligibility_status,
               applicableLegalEntity: el.legal_name || 'Not established',
+              isLocallyRegulated,
+              entityHomeCountry: el.entity_home_country_name || null,
+              entityHomeCountryIso2: el.entity_home_country_iso2 || null,
               regulator: el.regulator_abbr || 'Not verified',
               licenceNumber: el.licence_number || 'Not verified',
               productsAvailable: availableProducts,

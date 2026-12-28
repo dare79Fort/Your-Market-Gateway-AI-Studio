@@ -1334,7 +1334,10 @@ const migrations: Migration[] = [
   },
 ];
 
-export function initDatabase(customPath?: string): Database.Database {
+export function initDatabase(
+  customPath?: string,
+  opts?: { maxVersion?: number }
+): Database.Database {
   const dbPath =
     customPath ||
     process.env.YMG_DB_PATH ||
@@ -1366,6 +1369,9 @@ export function initDatabase(customPath?: string): Database.Database {
   );
 
   for (const migration of migrations) {
+    if (opts?.maxVersion !== undefined && migration.version > opts.maxVersion) {
+      continue;
+    }
     if (!applied.has(migration.version)) {
       const tx = db.transaction(() => {
         migration.up(db);

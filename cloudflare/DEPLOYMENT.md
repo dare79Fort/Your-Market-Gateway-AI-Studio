@@ -26,11 +26,11 @@ npx wrangler d1 execute your-market-gateway-db --remote --file=cloudflare/d1/000
 
 Verify the imported counts directly against remote D1:
 ```bash
-npx wrangler d1 execute your-market-gateway-db --remote --command="SELECT (SELECT COUNT(*) FROM jurisdictions) AS jurisdictions, (SELECT COUNT(*) FROM regulators) AS regulators, (SELECT COUNT(*) FROM brokers WHERE publication_status='published') AS published_brokers, (SELECT COUNT(*) FROM legal_entities) AS legal_entities, (SELECT COUNT(*) FROM evidence_records) AS evidence_records;"
+npx wrangler d1 execute your-market-gateway-db --remote --command="SELECT (SELECT COUNT(*) FROM jurisdictions) AS jurisdictions, (SELECT COUNT(*) FROM regulators) AS regulators, (SELECT COUNT(*) FROM brokers WHERE publication_status='published') AS published_brokers, (SELECT COUNT(*) FROM legal_entities) AS legal_entities, (SELECT COUNT(*) FROM regulatory_licences) AS regulatory_licences, (SELECT COUNT(*) FROM evidence_records) AS evidence_records;"
 ```
-Expected result: `38` jurisdictions, `39` regulators, `95` published brokers (`120` total including `25` archived), `344` legal entities, `259` evidence records.
+Expected result: `39` jurisdictions, `40` regulators, `95` published brokers (`120` total including `25` archived), `355` legal entities (`304` verified across published brokers), `355` regulatory licences (`323` active total / `299` active across published brokers), `305` evidence records (`259` prior + `46` Phase 4B.8 records).
 
-*(If you update research data locally in the future, run `npm run d1:generate` to regenerate `0001_schema.sql` and `0002_seed.sql`.)*
+*(If you update research data locally in the future, run `npm run d1:generate` to regenerate `0001_schema.sql`, `0002_seed.sql`, `0003_phase4a_partnerships.sql`, and `0008_jurisdiction_coverage_improvement.sql`.)*
 
 ---
 
@@ -58,7 +58,7 @@ npx wrangler secret put YMG_ADMIN_BOOTSTRAP_SECRET
    ```
 2. Verify live endpoints:
    - `https://yourmarketgateway.com/api/health` -> `{"status":"ok","service":"Your Market Gateway","runtime":"cloudflare-workers","databaseBound":true}`
-   - `https://yourmarketgateway.com/api/public/stats` -> `globalCommercialActive: false`, `jurisdictionsTotal: 38`, `brokersPublished: 95`
+   - `https://yourmarketgateway.com/api/public/stats` -> `globalCommercialActive: false`, `jurisdictionsTotal: 39`, `regulatorsTotal: 40`, `brokersPublished: 95`, `legalEntitiesVerified: 304`, `activeLicences: 299`, `evidenceRecordsVerified: 261`
 3. Visit `https://yourmarketgateway.com/admin`, enter your `YMG_ADMIN_BOOTSTRAP_SECRET`, and create your Super Admin account.
 4. Once created, initial bootstrap permanently locks itself. For extra hygiene, delete the one-time bootstrap secret:
    ```bash
@@ -85,6 +85,24 @@ When upgrading an already-populated Phase 3C.1 Cloudflare D1 database to Phase 4
    Expected result: `95` published brokers, `95` affiliate intelligence records, `3` owner-supplied existing partnerships, `6` affiliate networks, `global_commercial: 0`.
 4. **Rollback:** If required, redeploy the previous Git commit (`Phase 3C.1`). Because Phase 4A adds only isolated tables and does not modify existing Phase 3C.1 tables or columns, rolling back the Worker code restores exact Phase 3C.1 behaviour without data loss.
 
+---
+
+## Step 6: Phase 4B.8 Additive D1 Migration (Jurisdiction Coverage Expansion)
+When upgrading an existing production Cloudflare D1 database (already on `0007_phase4b7_freshness_governance.sql`) to Phase 4B.8:
+
+1. **Export a remote backup first:**
+   ```bash
+   npx wrangler d1 export your-market-gateway-db --remote --output=ymg-prod-pre-0008.sql
+   ```
+2. **Apply the idempotent additive migration `0008`** (adds Bermuda `BM` & BMA regulator `bma-bm`, upgrades `NG`, `MX`, `BR`, `MY` to `verified_comparison`, adds 11 regulated overseas legal entities & active licences, updates Interactive Brokers Brazil non-CFD eligibility, and inserts all 46 new verified evidence records without enabling any commercial switches or modifying prior evidence verification dates):
+   ```bash
+   npx wrangler d1 execute your-market-gateway-db --remote --file=cloudflare/d1/0008_jurisdiction_coverage_improvement.sql
+   ```
+3. **Verify post-migration counts & test suite parity:**
+   - D1 totals: `39` jurisdictions, `40` regulators, `95` published brokers, `355` legal entities, `355` regulatory licences (`323` active total / `299` active on published brokers), `305` total evidence records (`+46` new), `0` jurisdictions with `commercial_enabled = 1`, `global_commercial: 0`.
+   - Automated verification (`npm test`): `123` passing tests across 14 test suites (including `tests/phase4b8.test.ts`, `tests/worker.test.ts`, and `tests/partnerships.test.ts`).
+
+---
 
 ## Technical SEO verification (27 December 2026)
 - The production canonical host is `https://yourmarketgateway.com`. The Worker permanently redirects GET/HEAD page URLs on HTTP/www variants that reach it, keeps query parameters, and leaves API requests untouched.

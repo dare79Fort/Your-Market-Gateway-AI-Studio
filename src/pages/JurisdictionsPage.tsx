@@ -184,8 +184,15 @@ export function JurisdictionDetailPage() {
   }
 
   const { jurisdiction: j, regulators, brokers, evidence, faqs } = data;
-  const localBrokers = brokers.filter((b: any) => b.isLocallyRegulated);
-  const crossBorderBrokers = brokers.filter((b: any) => !b.isLocallyRegulated);
+  const localVerifiedBrokers = brokers.filter(
+    (b: any) => b.isLocallyRegulated && b.eligibility_status === 'verified_available'
+  );
+  const crossBorderVerifiedBrokers = brokers.filter(
+    (b: any) => !b.isLocallyRegulated && b.eligibility_status === 'verified_available'
+  );
+  const informationalOrRestrictedBrokers = brokers.filter(
+    (b: any) => b.eligibility_status !== 'verified_available'
+  );
 
   return (
     <div className="max-w-[1280px] mx-auto px-6 py-12 space-y-10">
@@ -304,14 +311,14 @@ export function JurisdictionDetailPage() {
             Your Market Gateway has not yet verified broker availability in {j.name}. We do not generate artificial “best broker” rankings for jurisdictions lacking primary entity evidence.
           </div>
         ) : (
-          <div className="space-y-6">
-            {localBrokers.length > 0 && (
+          <div className="space-y-8">
+            {localVerifiedBrokers.length > 0 && (
               <div className="space-y-3">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#146C43]">
-                  Locally Regulated Legal Entities in {j.name} ({localBrokers.length})
+                  Locally Regulated Legal Entities in {j.name} ({localVerifiedBrokers.length})
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {localBrokers.map((b: any) => (
+                  {localVerifiedBrokers.map((b: any) => (
                     <BrokerJurisdictionCard
                       key={`${b.broker_slug}-${b.legal_entity_id}`}
                       b={b}
@@ -323,13 +330,41 @@ export function JurisdictionDetailPage() {
               </div>
             )}
 
-            {crossBorderBrokers.length > 0 && (
+            {crossBorderVerifiedBrokers.length > 0 && (
               <div className="space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9A5B13]">
-                  Cross-Border Passported, Informational or Restricted Entities ({crossBorderBrokers.length})
-                </h3>
+                <div className="space-y-1">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#365B78]">
+                    International Brokers Accepting {j.name} Residents via Overseas Regulated Entities ({crossBorderVerifiedBrokers.length})
+                  </h3>
+                  <p className="text-xs text-[#5A6577]">
+                    These brokers accept residents of {j.name} cross-border through an overseas regulated legal entity rather than a domestic {j.name} licence. Regulatory protections and leverage rules are governed strictly by the contracting overseas regulator shown below.
+                  </p>
+                </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {crossBorderBrokers.map((b: any) => (
+                  {crossBorderVerifiedBrokers.map((b: any) => (
+                    <BrokerJurisdictionCard
+                      key={`${b.broker_slug}-${b.legal_entity_id}`}
+                      b={b}
+                      inCompare={compareSlugs.includes(b.broker_slug)}
+                      onToggleCompare={() => toggleCompareSlug(b.broker_slug)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {informationalOrRestrictedBrokers.length > 0 && (
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#9A5B13]">
+                    Informational, Regulatory Notice or Restricted Entities ({informationalOrRestrictedBrokers.length})
+                  </h3>
+                  <p className="text-xs text-[#5A6577]">
+                    Includes domestic non-CFD listings, firms with public regulatory notices/stop orders, deferred verifications, or brokers confirmed as unavailable to {j.name} residents.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {informationalOrRestrictedBrokers.map((b: any) => (
                     <BrokerJurisdictionCard
                       key={`${b.broker_slug}-${b.legal_entity_id}`}
                       b={b}
@@ -412,6 +447,16 @@ function BrokerJurisdictionCard({
               </span>
               <span aria-hidden="true"> · </span>
               <span>{b.legal_name}</span>
+              {b.eligibility_status === 'verified_available' && (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  <span className={b.isLocallyRegulated ? 'text-[#146C43] font-medium' : 'text-[#365B78] font-medium'}>
+                    {b.isLocallyRegulated
+                      ? 'Locally regulated'
+                      : `Overseas regulated (${b.entity_home_country_name || b.regulator_abbr})`}
+                  </span>
+                </>
+              )}
             </p>
           </div>
         </div>

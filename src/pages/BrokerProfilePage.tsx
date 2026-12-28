@@ -209,6 +209,18 @@ export function BrokerProfilePage() {
               <div>
                 <p className="text-[#5A6577]">Applicable Legal Entity</p>
                 <p className="font-medium text-[#101D30] mt-0.5">{activeCountryEligibility.legal_name || 'Not established'}</p>
+                {(() => {
+                  const matchedEntity = entities.find((e: any) => e.id === activeCountryEligibility.legal_entity_id);
+                  if (!matchedEntity || activeCountryEligibility.eligibility_status !== 'verified_available') return null;
+                  const isLocal = String(matchedEntity.jurisdiction_iso2 || '').toUpperCase() === String(selectedCountry || '').toUpperCase();
+                  return (
+                    <p className={`text-[11px] mt-0.5 font-medium ${isLocal ? 'text-[#146C43]' : 'text-[#365B78]'}`}>
+                      {isLocal
+                        ? `Locally regulated in ${selectedCountry}`
+                        : `Cross-border overseas entity (${matchedEntity.jurisdiction_name || matchedEntity.jurisdiction_iso2})`}
+                    </p>
+                  );
+                })()}
               </div>
               <div>
                 <p className="text-[#5A6577]">Regulator &amp; Licence</p>

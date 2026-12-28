@@ -8,6 +8,7 @@ import {
 import { SEED_CORPORATE_GROUPS, SEED_BROKERS } from './seedBrokers.ts';
 import { seedPartnershipsIfEmpty } from './seedPartnerships.ts';
 import { seedIntegrationsIfEmpty } from './seedIntegrations.ts';
+import { seedJurisdictionCoverageExpansion } from './seedJurisdictionCoverage.ts';
 import {
   SEED_CORPORATE_GROUPS_BATCH1,
   SEED_BROKERS_BATCH1,
@@ -73,7 +74,10 @@ export const EXCLUDED_PUBLIC_BROKER_SLUGS: readonly string[] = [
 
 const EXCLUDED_PUBLIC_BROKER_SET = new Set<string>(EXCLUDED_PUBLIC_BROKER_SLUGS);
 
-export function seedDatabaseIfEmpty(db: Database.Database): void {
+export function seedDatabaseIfEmpty(
+  db: Database.Database,
+  opts?: { includeIntegrations?: boolean }
+): void {
   const runSeed = db.transaction(() => {
     // 1. Default activation controls — ALL COMMERCIAL FUNCTIONALITY DISABLED BY DEFAULT
     const insertControl = db.prepare(`
@@ -565,9 +569,14 @@ export function seedDatabaseIfEmpty(db: Database.Database): void {
 
   runSeed();
 
+  // 10b. Jurisdiction Coverage Improvement (Stages 1 & 2 — NG, MX, BR, MY, BM + Stage 2 entities; additive, idempotent)
+  seedJurisdictionCoverageExpansion(db);
+
   // 11. Phase 4A Global Affiliate Intelligence & Partnership Management (additive, idempotent)
   seedPartnershipsIfEmpty(db);
 
   // 12. Phase 4B.3 Universal Affiliate Integrations & Broker API Discovery (additive, idempotent)
-  seedIntegrationsIfEmpty(db);
+  if (opts?.includeIntegrations !== false) {
+    seedIntegrationsIfEmpty(db);
+  }
 }

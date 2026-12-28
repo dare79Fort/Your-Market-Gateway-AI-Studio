@@ -157,14 +157,14 @@ test('W2. Cloudflare D1 seed preserves all broker research, jurisdictions, compa
   const stats = await callWorker('/api/public/stats');
   assert.equal(stats.status, 200);
   assert.equal(stats.json.globalCommercialActive, false);
-  assert.equal(stats.json.jurisdictionsTotal, 38);
-  assert.equal(stats.json.regulatorsTotal, 39);
+  assert.equal(stats.json.jurisdictionsTotal, 39);
+  assert.equal(stats.json.regulatorsTotal, 40);
   assert.equal(stats.json.brokersPublished, 95);
 
   const jurisdictions = await callWorker('/api/public/jurisdictions');
   assert.equal(jurisdictions.status, 200);
   assert.ok(Array.isArray(jurisdictions.json.jurisdictions));
-  assert.equal(jurisdictions.json.jurisdictions.length, 38);
+  assert.equal(jurisdictions.json.jurisdictions.length, 39);
 
   // Cloudflare native edge country header detection
   const cfNg = await callWorker('/api/public/detect-jurisdiction', {

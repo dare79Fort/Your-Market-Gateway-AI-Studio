@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Scale, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
-import { apiGet, asArray, formatEligibilityLabel, statusColorClass } from '../lib/api';
+import { apiGet, asArray, isAbortError, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
 import { trackEvent } from '../lib/analytics';
 
@@ -15,8 +15,18 @@ export function FindBrokerPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { jurisdictions, selectedCountry, setSelectedCountry, compareSlugs, toggleCompareSlug } = useYmg();
 
-  const initialQueryCountry = searchParams.get('country')?.trim().toUpperCase() || '';
-  const [country, setCountry] = useState(initialQueryCountry || selectedCountry || 'GB');
+  const initialUrlCountryRef = useRef<string>(
+    (() => {
+      const raw = searchParams.get('country')?.trim().toUpperCase() || '';
+      return /^[A-Z]{2}$/.test(raw) ? raw : '';
+    })()
+  );
+  const didSyncInitialUrlCountryRef = useRef(false);
+  const prevSelectedCountryRef = useRef(selectedCountry);
+
+  const [country, setCountry] = useState(
+    () => initialUrlCountryRef.current || selectedCountry || 'GB'
+  );
   const [product, setProduct] = useState(searchParams.get('product') || 'forex');
   const [experience, setExperience] = useState('intermediate');
   const [platform, setPlatform] = useState('');
@@ -30,12 +40,26 @@ export function FindBrokerPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!initialQueryCountry && selectedCountry && selectedCountry !== country) {
-      setCountry(selectedCountry);
+    if (didSyncInitialUrlCountryRef.current) return;
+    didSyncInitialUrlCountryRef.current = true;
+    const initialUrlCountry = initialUrlCountryRef.current;
+    if (initialUrlCountry && initialUrlCountry !== selectedCountry) {
+      setSelectedCountry(initialUrlCountry);
     }
-  }, [selectedCountry]);
+  }, [selectedCountry, setSelectedCountry]);
 
   useEffect(() => {
+    if (prevSelectedCountryRef.current === selectedCountry) return;
+    prevSelectedCountryRef.current = selectedCountry;
+    if (selectedCountry && selectedCountry !== country) {
+      setCountry(selectedCountry);
+    }
+  }, [selectedCountry, country]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+
     const params = new URLSearchParams();
     params.set('country', country);
     if (product) params.set('product', product);
@@ -52,8 +76,13 @@ export function FindBrokerPage() {
     );
 
     setLoading(true);
-    apiGet<{ brokers?: any[]; selectedJurisdiction?: any }>(`/api/public/brokers?${params.toString()}`)
+    apiGet<{ brokers?: any[]; selectedJurisdiction?: any }>(
+      `/api/public/brokers?${params.toString()}`,
+      null,
+      { signal: controller.signal }
+    )
       .then((res) => {
+        if (cancelled) return;
         const list = asArray(res?.brokers);
         setResults(list);
         setJurisdictionInfo(res?.selectedJurisdiction || null);
@@ -70,12 +99,20 @@ export function FindBrokerPage() {
           { dedupWindowMs: 2500 }
         );
       })
-      .catch(() => {
+      .catch((err) => {
+        if (cancelled || isAbortError(err)) return;
         setResults([]);
         setJurisdictionInfo(null);
       })
-      .finally(() => setLoading(false));
-  }, [country, product, platform, currency, islamic, demo, automated]);
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [country, product, platform, currency, islamic, demo, automated, setSearchParams]);
 
   return (
     <div className="max-w-[1280px] mx-auto px-6 py-12">

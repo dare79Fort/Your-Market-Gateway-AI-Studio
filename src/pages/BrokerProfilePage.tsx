@@ -5,6 +5,7 @@ import { useYmg, usePageMeta } from '../context/YmgContext';
 import {
   apiGet,
   asArray,
+  isAbortError,
   formatAdmissionLabel,
   formatEligibilityLabel,
   statusColorClass,
@@ -21,10 +22,17 @@ export function BrokerProfilePage() {
 
   useEffect(() => {
     if (!slug) return;
+    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError('');
-    apiGet<any>(`/api/public/brokers/${encodeURIComponent(slug)}?country=${encodeURIComponent(selectedCountry)}`)
+    apiGet<any>(
+      `/api/public/brokers/${encodeURIComponent(slug)}?country=${encodeURIComponent(selectedCountry)}`,
+      null,
+      { signal: controller.signal }
+    )
       .then((res) => {
+        if (cancelled) return;
         setData(res);
         if (res?.broker?.slug) {
           trackEvent('broker_profile_view', {
@@ -36,8 +44,18 @@ export function BrokerProfilePage() {
           });
         }
       })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (cancelled || isAbortError(err)) return;
+        setError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [slug, selectedCountry]);
 
   usePageMeta(
@@ -212,12 +230,13 @@ export function BrokerProfilePage() {
                 {(() => {
                   const matchedEntity = entities.find((e: any) => e.id === activeCountryEligibility.legal_entity_id);
                   if (!matchedEntity || activeCountryEligibility.eligibility_status !== 'verified_available') return null;
-                  const isLocal = String(matchedEntity.jurisdiction_iso2 || '').toUpperCase() === String(selectedCountry || '').toUpperCase();
+                  const entityIso2 = matchedEntity.iso2 || matchedEntity.jurisdiction_iso2 || '';
+                  const isLocal = String(entityIso2).toUpperCase() === String(selectedCountry || '').toUpperCase();
                   return (
                     <p className={`text-[11px] mt-0.5 font-medium ${isLocal ? 'text-[#146C43]' : 'text-[#365B78]'}`}>
                       {isLocal
                         ? `Locally regulated in ${selectedCountry}`
-                        : `Cross-border overseas entity (${matchedEntity.jurisdiction_name || matchedEntity.jurisdiction_iso2})`}
+                        : `Cross-border overseas entity (${matchedEntity.jurisdiction_name || entityIso2})`}
                     </p>
                   );
                 })()}

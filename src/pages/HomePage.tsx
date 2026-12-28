@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Scale, ShieldCheck, BookOpen, Globe, Calculator, Coins, Clock } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
-import { apiGet, asArray, YMG_IMAGES, formatAdmissionLabel, formatEligibilityLabel, statusColorClass } from '../lib/api';
+import { apiGet, asArray, isAbortError, YMG_IMAGES, formatAdmissionLabel, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { EditorialImage } from '../components/EditorialImage';
 import { BrokerLogo } from '../components/BrokerLogo';
 import { HeroAtlanticGlobe } from '../components/HeroAtlanticGlobe';
@@ -48,13 +48,27 @@ export function HomePage() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
     setLoadingBrokers(true);
     apiGet<{ brokers?: any[] }>(
-      `/api/public/brokers?country=${encodeURIComponent(selectedCountry)}&onlyVerifiedForCountry=true`
+      `/api/public/brokers?country=${encodeURIComponent(selectedCountry)}&onlyVerifiedForCountry=true`,
+      null,
+      { signal: controller.signal }
     )
-      .then((res) => setLocalBrokers(asArray(res?.brokers).slice(0, 4)))
-      .catch(() => setLocalBrokers([]))
-      .finally(() => setLoadingBrokers(false));
+      .then((res) => {
+        if (!cancelled) setLocalBrokers(asArray(res?.brokers).slice(0, 4));
+      })
+      .catch((err) => {
+        if (!cancelled && !isAbortError(err)) setLocalBrokers([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingBrokers(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [selectedCountry]);
 
   const handleDiscoverySubmit = (e: React.FormEvent) => {

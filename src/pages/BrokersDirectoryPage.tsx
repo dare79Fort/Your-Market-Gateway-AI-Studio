@@ -5,6 +5,7 @@ import { useYmg, usePageMeta } from '../context/YmgContext';
 import {
   apiGet,
   asArray,
+  isAbortError,
   formatAdmissionLabel,
   formatEligibilityLabel,
   statusColorClass,
@@ -48,9 +49,12 @@ export function BrokersDirectoryPage() {
     params.set('sort', sort);
 
     let active = true;
+    const controller = new AbortController();
     let trackTimer: number | null = null;
 
-    apiGet<{ brokers?: any[] }>(`/api/public/brokers?${params.toString()}`)
+    apiGet<{ brokers?: any[] }>(`/api/public/brokers?${params.toString()}`, null, {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!active) return;
         const list = asArray(res?.brokers);
@@ -75,8 +79,8 @@ export function BrokersDirectoryPage() {
           }, 700);
         }
       })
-      .catch(() => {
-        if (active) setBrokers([]);
+      .catch((err) => {
+        if (active && !isAbortError(err)) setBrokers([]);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -84,6 +88,7 @@ export function BrokersDirectoryPage() {
 
     return () => {
       active = false;
+      controller.abort();
       if (trackTimer !== null) window.clearTimeout(trackTimer);
     };
   }, [filterByCountry, selectedCountry, product, platform, admission, includeCandidates, search, sort]);

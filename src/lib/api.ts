@@ -66,10 +66,23 @@ async function parseJsonResponse<T>(res: Response, url: string): Promise<T> {
   return data as T;
 }
 
-export async function apiGet<T>(url: string, token?: string | null): Promise<T> {
+export function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: unknown }).name === 'AbortError'
+  );
+}
+
+export async function apiGet<T>(
+  url: string,
+  token?: string | null,
+  options?: { signal?: AbortSignal }
+): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, signal: options?.signal });
   return parseJsonResponse<T>(res, url);
 }
 

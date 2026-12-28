@@ -9,6 +9,7 @@ import { TOOL_CATALOG, getToolBySlug } from '../../shared/tools/catalog';
 import { searchToolGuides } from '../../shared/tools/guides';
 import { CORPORATE_INFO } from '../../shared/corporate';
 import { openConsentPreferencesModal } from '../lib/consent';
+import { resolveJurisdictionNavigationTarget } from '../lib/jurisdictionNavigation';
 
 interface SearchResults {
   query: string;
@@ -203,7 +204,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <select
               id="global-country-select"
               value={selectedCountry}
-              onChange={(e) => setSelectedCountry(e.target.value)}
+              onChange={(e) => {
+                const nextIso2 = e.target.value;
+                setSelectedCountry(nextIso2);
+                const targetRoute = resolveJurisdictionNavigationTarget(
+                  location.pathname,
+                  nextIso2,
+                  jurisdictions
+                );
+                if (targetRoute) {
+                  navigate(targetRoute);
+                }
+              }}
               className="bg-white border border-[#D8D2C6] rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#101D30] focus:border-[#365B78] shadow-2xs transition-colors"
             >
               {jurisdictions.map((j) => (

@@ -5,6 +5,7 @@ import { useYmg, usePageMeta } from '../context/YmgContext';
 import {
   apiGet,
   asArray,
+  isAbortError,
   YMG_IMAGES,
   formatJurisdictionStatus,
   formatEligibilityLabel,
@@ -26,15 +27,29 @@ export function JurisdictionsIndexPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
     const params = new URLSearchParams();
     if (continent) params.set('continent', continent);
     if (status) params.set('status', status);
     if (search.trim()) params.set('q', search.trim());
     setLoading(true);
-    apiGet<{ jurisdictions?: any[] }>(`/api/public/jurisdictions?${params.toString()}`)
-      .then((res) => setJurisdictions(asArray(res?.jurisdictions)))
-      .catch(() => setJurisdictions([]))
-      .finally(() => setLoading(false));
+    apiGet<{ jurisdictions?: any[] }>(`/api/public/jurisdictions?${params.toString()}`, null, {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!cancelled) setJurisdictions(asArray(res?.jurisdictions));
+      })
+      .catch((err) => {
+        if (!cancelled && !isAbortError(err)) setJurisdictions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [continent, status, search]);
 
   const continents = ['Europe', 'Asia', 'North America', 'Oceania', 'Middle East', 'Africa', 'South America', 'Central America', 'Caribbean'];
@@ -147,24 +162,55 @@ export function JurisdictionsIndexPage() {
 
 export function JurisdictionDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { setSelectedCountry, compareSlugs, toggleCompareSlug } = useYmg();
+  const { jurisdictions, setSelectedCountry, compareSlugs, toggleCompareSlug } = useYmg();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
+  const matchedSummary = slug
+    ? jurisdictions.find(
+        (item) =>
+          item.slug === slug || item.iso2.toUpperCase() === slug.trim().toUpperCase()
+      ) || null
+    : null;
+
   useEffect(() => {
-    if (!slug) return;
+    if (!slug) {
+      setData(null);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
-    apiGet<any>(`/api/public/jurisdictions/${encodeURIComponent(slug)}`)
+    setData(null);
+
+    apiGet<any>(`/api/public/jurisdictions/${encodeURIComponent(slug)}`, null, {
+      signal: controller.signal,
+    })
       .then((res) => {
+        if (cancelled) return;
         setData(res);
-        if (res.jurisdiction?.iso2) setSelectedCountry(res.jurisdiction.iso2);
+        if (res?.jurisdiction?.iso2) setSelectedCountry(res.jurisdiction.iso2);
       })
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [slug]);
+      .catch((err) => {
+        if (cancelled || isAbortError(err)) return;
+        setData(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [slug, setSelectedCountry]);
+
+  const activeJurisdictionName = data?.jurisdiction?.name || matchedSummary?.name || null;
 
   usePageMeta(
-    data?.jurisdiction ? `${data.jurisdiction.name} Financial Regulation & Broker Guide` : 'Jurisdiction Guide',
+    activeJurisdictionName ? `${activeJurisdictionName} Financial Regulation & Broker Guide` : 'Jurisdiction Guide',
     data?.jurisdiction?.forex_regulation || 'Country-specific financial regulatory overview, leverage limits, compensation schemes, and verified brokers.'
   );
 

@@ -13,7 +13,7 @@ import {
   ChevronsUpDown,
 } from 'lucide-react';
 import { useYmg, usePageMeta } from '../context/YmgContext';
-import { apiGet, asArray, formatEligibilityLabel, statusColorClass } from '../lib/api';
+import { apiGet, asArray, isAbortError, formatEligibilityLabel, statusColorClass } from '../lib/api';
 import { BrokerLogo } from '../components/BrokerLogo';
 import { trackEvent } from '../lib/analytics';
 
@@ -311,9 +311,21 @@ export function CompareBrokersPage() {
   const [addSlug, setAddSlug] = useState('');
 
   useEffect(() => {
-    apiGet<{ brokers?: any[] }>('/api/public/brokers')
-      .then((res) => setAllBrokers(asArray<any>(res?.brokers).map((b) => ({ slug: b.slug, name: b.name }))))
-      .catch(() => setAllBrokers([]));
+    let cancelled = false;
+    const controller = new AbortController();
+    apiGet<{ brokers?: any[] }>('/api/public/brokers', null, { signal: controller.signal })
+      .then((res) => {
+        if (!cancelled) {
+          setAllBrokers(asArray<any>(res?.brokers).map((b) => ({ slug: b.slug, name: b.name })));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && !isAbortError(err)) setAllBrokers([]);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -322,11 +334,16 @@ export function CompareBrokersPage() {
       setLoading(false);
       return;
     }
+    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     apiGet<any>(
-      `/api/public/compare?brokers=${encodeURIComponent(compareSlugs.join(','))}&country=${encodeURIComponent(selectedCountry)}`
+      `/api/public/compare?brokers=${encodeURIComponent(compareSlugs.join(','))}&country=${encodeURIComponent(selectedCountry)}`,
+      null,
+      { signal: controller.signal }
     )
       .then((res) => {
+        if (cancelled) return;
         const list = asArray(res?.brokers);
         setComparison({
           ...(res || {}),
@@ -347,8 +364,19 @@ export function CompareBrokersPage() {
           );
         }
       })
-      .catch(() => setComparison({ brokers: [], jurisdiction: null }))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!cancelled && !isAbortError(err)) {
+          setComparison({ brokers: [], jurisdiction: null });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [compareSlugs, selectedCountry]);
 
   const handleAddBroker = () => {

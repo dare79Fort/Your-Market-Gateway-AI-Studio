@@ -14,7 +14,8 @@ import {
   verifyPassword,
   type AdminRole,
 } from '../services/security.ts';
-import { evaluateReferralLinkById } from '../services/commercialEngine.ts';
+import { evaluateReferralLinkById, evaluateReferralLinkByCode, findSafePublicReferralForBroker, checkJurisdictionReferralRestrictions } from '../services/commercialEngine.ts';
+import { referralSimulationSchema, simulatorOptions, simulateReferral, SimulationInputError, type SimulatorReadDb } from '../../shared/commercial/referralSimulator.ts';
 import {
   createPartnershipRouter,
   ensureBrokerQueuedForAffiliateResearch,
@@ -914,6 +915,34 @@ export function createAdminRouter(db: Database.Database): Router {
     }
 
     res.json({ ok: true, gateEvaluation: evaluateReferralLinkById(db, id) });
+  });
+
+  // Authenticated read-only simulation. Do not call the public redirect route.
+  const simulatorDb: SimulatorReadDb = {
+    get: <T,>(sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) as T | undefined,
+    all: <T,>(sql: string, ...params: unknown[]) => db.prepare(sql).all(...params) as T[],
+  };
+  router.get('/api/admin/referral-simulator/options', requireRole('compliance', 'commercial'), async (_req, res, next) => {
+    try {
+      res.json(await simulatorOptions(simulatorDb));
+    } catch (error) { next(error); }
+  });
+  router.post('/api/admin/referral-simulator/evaluate', requireRole('compliance', 'commercial'), async (req, res, next) => {
+    const parsed = referralSimulationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid referral simulation input.' });
+      return;
+    }
+    try {
+      res.json(await simulateReferral(simulatorDb, {
+        publicReferral: (id, jurisdictionId, context) => findSafePublicReferralForBroker(db, id, jurisdictionId, null, 'retail', context),
+        restrictions: (brokerId, jurisdictionId, context) => checkJurisdictionReferralRestrictions(db, { brokerId, jurisdictionId, customerCategory: 'retail', ...context }),
+        redirect: (code, context) => evaluateReferralLinkByCode(db, code, context),
+      }, parsed.data));
+    } catch (error) {
+      if (error instanceof SimulationInputError) res.status(400).json({ error: error.message });
+      else next(error);
+    }
   });
 
   // Commercial Settings & Diagnostics (preserves legacy /api/admin/activation contract + additive diagnostics)

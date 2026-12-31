@@ -13,7 +13,8 @@ import {
   verifyPassword,
   type AdminRole,
 } from './crypto.ts';
-import { evaluateReferralLinkById } from './commercialEngine.ts';
+import { evaluateReferralLinkById, evaluateReferralLinkByCode, findSafePublicReferralForBroker, checkJurisdictionReferralRestrictions } from './commercialEngine.ts';
+import { referralSimulationSchema, simulatorOptions, simulateReferral, SimulationInputError } from '../shared/commercial/referralSimulator.ts';
 import { escapeCsvCell, jsonResponse, readJsonBody, slugify, textResponse } from './http.ts';
 import {
   ensureBrokerQueuedForAffiliateResearchAsync,
@@ -1049,6 +1050,29 @@ export async function handleAdminRequest(
       await recordAuditLog(db, admin, 'UPDATE_REFERRAL_LINK', 'referral_links', id, parsed.data);
     }
     return adminJson({ ok: true, gateEvaluation: await evaluateReferralLinkById(db, id) });
+  }
+
+  // Authenticated read-only simulation. Only these diagnostics receive simulated visitor context.
+  if (method === 'GET' && pathname === '/api/admin/referral-simulator/options') {
+    const denied = denyRole('compliance', 'commercial');
+    if (denied) return denied;
+    return adminJson(await simulatorOptions(db));
+  }
+  if (method === 'POST' && pathname === '/api/admin/referral-simulator/evaluate') {
+    const denied = denyRole('compliance', 'commercial');
+    if (denied) return denied;
+    const parsed = referralSimulationSchema.safeParse(await readJsonBody(request));
+    if (!parsed.success) return adminJson({ error: 'Invalid referral simulation input.' }, 400);
+    try {
+      return adminJson(await simulateReferral(db, {
+        publicReferral: (id, jurisdictionId, context) => findSafePublicReferralForBroker(db, id, jurisdictionId, null, 'retail', context),
+        restrictions: (brokerId, jurisdictionId, context) => checkJurisdictionReferralRestrictions(db, { brokerId, jurisdictionId, customerCategory: 'retail', ...context }),
+        redirect: (code, context) => evaluateReferralLinkByCode(db, code, context),
+      }, parsed.data));
+    } catch (error) {
+      if (error instanceof SimulationInputError) return adminJson({ error: error.message }, 400);
+      throw error;
+    }
   }
 
   // --- COMMERCIAL SETTINGS & DIAGNOSTICS (preserves /api/admin/activation contract + additive diagnostics) ---

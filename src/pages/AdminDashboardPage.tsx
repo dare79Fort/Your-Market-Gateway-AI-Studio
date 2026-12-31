@@ -25,6 +25,7 @@ import { apiGet, apiSend, asArray, statusColorClass } from '../lib/api';
 import { usePageMeta, useYmg, type AdminUserSession } from '../context/YmgContext';
 import { PartnershipManagementPanel } from '../components/admin/PartnershipManagementPanel';
 import { CommercialSettingsDiagnosticsPanel } from '../components/admin/CommercialSettingsDiagnosticsPanel';
+import { ReferralSimulatorPanel } from '../components/admin/ReferralSimulatorPanel';
 import { AffiliateIntegrationsPanel } from '../components/admin/AffiliateIntegrationsPanel';
 import { UnifiedCommercialReportsPanel } from '../components/admin/UnifiedCommercialReportsPanel';
 import { WebsiteAnalyticsPanel } from '../components/admin/WebsiteAnalyticsPanel';
@@ -1238,16 +1239,19 @@ export function AdminDashboardPage() {
 
           {/* 5. COMMERCIAL SETTINGS & DIAGNOSTICS */}
           {activeTab === 'commercial' && (
-            <CommercialSettingsDiagnosticsPanel
-              activation={activation}
-              affiliates={affiliates}
-              loadError={commercialLoadError}
-              loading={loadingData}
-              onRetry={() => loadTab('commercial')}
-              onKillSwitch={handleKillSwitch}
-              onToggleLinkEnabled={handleToggleManagedLink}
-              onNavigateTab={(tab) => setActiveTab(tab)}
-            />
+            <div className="space-y-6">
+              {adminToken && <ReferralSimulatorPanel adminToken={adminToken} adminRole={adminUser.role} />}
+              <CommercialSettingsDiagnosticsPanel
+                activation={activation}
+                affiliates={affiliates}
+                loadError={commercialLoadError}
+                loading={loadingData}
+                onRetry={() => loadTab('commercial')}
+                onKillSwitch={handleKillSwitch}
+                onToggleLinkEnabled={handleToggleManagedLink}
+                onNavigateTab={(tab) => setActiveTab(tab)}
+              />
+            </div>
           )}
 
           {/* 6B. WEBSITE ANALYTICS (GA4 & CAMPAIGN ATTRIBUTION) */}

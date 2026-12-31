@@ -79,6 +79,8 @@ try {
   });
   const page = await context.newPage();
   page.on('pageerror', e => errors.push(e.message));
+  let evaluations = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/admin/referral-simulator/evaluate') evaluations++; });
   await page.goto(base + '/admin');
   await page.getByRole('button', { name: 'Sign In', exact: true }).waitFor();
   assert.equal(await page.getByRole('region', { name: 'Referral Link Simulator' }).count(), 0);
@@ -119,7 +121,48 @@ try {
   assert.equal(await panel.getByText('Official Website (Informational)', { exact: true }).count(), 8);
   assert.equal(await panel.getByRole('alert').count(), 0);
   assert.equal(await panel.locator('a').count(), 0);
-  assert.equal(state(), before, 'Simulation must not mutate commercial records or record referral clicks');
+  // Sorting is entirely local, with keyboard-accessible controls and accurate aria-sort.
+  const evaluated = evaluations;
+  const rows = panel.locator('tbody tr');
+  const values = index => rows.locator('td:nth-child(' + index + ')').allTextContents();
+  const heading = name => panel.getByRole('columnheader', { name, exact: true });
+  const sortBy = async (name, direction) => {
+    await heading(name).getByRole('button').click();
+    assert.equal(await heading(name).getAttribute('aria-sort'), direction);
+    assert.equal(await panel.locator('th[aria-sort]').count(), 1);
+  };
+  const collator = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
+  const countries = await values(1);
+  assert.deepEqual(countries, [...countries].sort(collator.compare));
+  await sortBy('Requested / visitor', 'descending');
+  assert.deepEqual(await values(1), [...countries].reverse());
+  await sortBy('Requested / visitor', 'ascending');
+  assert.deepEqual(await values(1), countries);
+  await sortBy('Managed redirect', 'ascending');
+  assert.deepEqual(await values(3), [...Array(31).fill('allowed'), ...Array(8).fill('suppressed')]);
+  await sortBy('Managed redirect', 'descending');
+  assert.deepEqual(await values(3), [...Array(8).fill('suppressed'), ...Array(31).fill('allowed')]);
+  const selectedRow = rows.filter({ hasText: 'Brazil / BR' });
+  await selectedRow.locator('summary').click();
+  assert.equal(await selectedRow.locator('details').getAttribute('open'), '');
+  await sortBy('Expected profile CTA', 'ascending');
+  assert.deepEqual(await values(2), [...Array(8).fill('Official Website (Informational)'), ...Array(31).fill('Visit Broker (Partner Link)')]);
+  await sortBy('Expected profile CTA', 'descending');
+  assert.deepEqual(await values(2), [...Array(31).fill('Visit Broker (Partner Link)'), ...Array(8).fill('Official Website (Informational)')]);
+  assert.equal(await selectedRow.locator('details').getAttribute('open'), '');
+  await sortBy('Client / affiliate permission', 'ascending');
+  const permissions = await values(4);
+  assert.deepEqual(permissions, [...permissions].sort(collator.compare));
+  await sortBy('Client / affiliate permission', 'descending');
+  assert.deepEqual(await values(4), [...permissions].reverse());
+  await sortBy('Details', 'ascending');
+  assert.deepEqual(await values(3), [...Array(8).fill('suppressed'), ...Array(31).fill('allowed')]);
+  await sortBy('Details', 'descending');
+  assert.deepEqual(await values(3), [...Array(31).fill('allowed'), ...Array(8).fill('suppressed')]);
+  assert.equal(evaluations, evaluated, 'Sorting must not send evaluation requests');
+  assert.equal(await rows.count(), 39);
+  assert.equal(await panel.getByText('39 of 39 completed', { exact: true }).count(), 1);
+  assert.equal(state(), before, 'Simulation and sorting must not mutate commercial records or record referral clicks');
   await page.getByRole('button', { name: 'Sign Out' }).click();
   await page.getByRole('button', { name: 'Sign In', exact: true }).waitFor();
   assert.equal(await panel.count(), 0);
@@ -127,7 +170,7 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Commercial Settings & Diagnostics', exact: true }).count(), 0);
   assert.equal(await panel.count(), 0);
   assert.deepEqual(errors, []);
-  console.log('PASS: authenticated browser QA; public simulator hidden; UK edge with NG/NG, NG/GB and GB/NG; all 39 markets (31 allowed/8 suppressed); no clickable destination, no errors, no referral clicks or commercial mutations; researcher access denied.');
+  console.log('PASS: authenticated browser QA; public simulator hidden; UK edge with NG/NG, NG/GB and GB/NG; all 39 markets (31 allowed/8 suppressed); all five sortable columns in both directions; no clickable destination, no extra evaluations, no errors, no referral clicks or commercial mutations; researcher access denied.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

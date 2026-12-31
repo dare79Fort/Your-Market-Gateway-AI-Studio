@@ -1,14 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { FlaskConical, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown, FlaskConical, ShieldCheck } from 'lucide-react';
 import { apiGet, apiSend } from '../../lib/api';
 import { canUseReferralSimulator, runReferralSimulationBatch, type SimulationRow } from '../../lib/referralSimulatorBatch';
-import type { ReferralSimulationInput, SimulationResult, SimulatorOptions } from '../../../shared/commercial/referralSimulator';
+import { simulationCtaLabel as ctaLabel, simulationStatusLabel as label, sortSimulationRows, type SimulationSort, type SimulationSortKey } from '../../lib/referralSimulatorSort';
+import type { SimulationResult, SimulatorOptions } from '../../../shared/commercial/referralSimulator';
 
 const BASE = '/api/admin/referral-simulator';
-const label = (value: string) => value.replaceAll('_', ' ');
-const ctaLabel = (cta: SimulationResult['cta']) =>
-  cta === 'partner' ? 'Visit Broker (Partner Link)' :
-  cta === 'legacy_official_website' ? 'Visit Official Website (legacy link)' : 'Official Website (Informational)';
+const columns: { key: SimulationSortKey; label: string; description: string }[] = [
+  { key: 'country', label: 'Requested / visitor', description: 'Sort by requested jurisdiction name, then visitor code' },
+  { key: 'cta', label: 'Expected profile CTA', description: 'Sort by displayed profile button' },
+  { key: 'redirect', label: 'Managed redirect', description: 'Sort by redirect status' },
+  { key: 'permission', label: 'Client / affiliate permission', description: 'Sort by client status, then affiliate permission' },
+  { key: 'details', label: 'Details', description: 'Sort by diagnostic priority: test errors, discrepancies, decision reasons, other results' },
+];
 
 export function ReferralSimulatorPanel({ adminToken, adminRole }: { adminToken: string; adminRole: string }) {
   if (!canUseReferralSimulator(adminRole)) return null;
@@ -22,6 +26,7 @@ function AuthorizedReferralSimulator({ adminToken }: { adminToken: string }) {
   const [requested, setRequested] = useState('');
   const [visitor, setVisitor] = useState('');
   const [rows, setRows] = useState<SimulationRow[]>([]);
+  const [sort, setSort] = useState<SimulationSort>({ key: 'country', direction: 'ascending' });
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
@@ -72,7 +77,11 @@ function AuthorizedReferralSimulator({ adminToken }: { adminToken: string }) {
   const suppressed = results.filter(r => r.cta !== 'partner' && r.redirect !== 'allowed').length;
   const discrepancies = results.filter(r => r.discrepancy).length;
   const failed = rows.filter(row => row.error).length;
-  const sorted = [...rows].sort((a, b) => a.input.requestedCountry.localeCompare(b.input.requestedCountry));
+  const sorted = useMemo(() => sortSimulationRows(rows, sort), [rows, sort]);
+  const changeSort = (key: SimulationSortKey) => setSort(previous => ({
+    key,
+    direction: previous.key === key && previous.direction === 'ascending' ? 'descending' : 'ascending',
+  }));
   const valid = Boolean(brokerId && requested && visitor);
   const selectClass = 'w-full border border-[#D7D2C8] bg-white px-3 py-2 text-sm text-[#0F1B2D] disabled:opacity-60';
   return (
@@ -126,7 +135,19 @@ function AuthorizedReferralSimulator({ adminToken }: { adminToken: string }) {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse min-w-[720px]">
-                <thead className="bg-[#F3F1EC] text-[#334155]"><tr>{['Requested / visitor', 'Expected profile CTA', 'Managed redirect', 'Client / affiliate permission', 'Details'].map(t => <th scope="col" key={t} className="p-2.5">{t}</th>)}</tr></thead>
+                <thead className="bg-[#F3F1EC] text-[#334155]">
+                  <tr>{columns.map(column => {
+                    const active = sort.key === column.key;
+                    const Indicator = active ? (sort.direction === 'ascending' ? ArrowUp : ArrowDown) : ArrowUpDown;
+                    return <th scope="col" key={column.key} aria-sort={active ? sort.direction : undefined} className="p-0">
+                      <button type="button" title={column.description} onClick={() => changeSort(column.key)}
+                        className={'flex w-full items-center justify-between gap-1.5 p-2.5 text-left font-semibold hover:bg-[#E6E2DA] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#365B78] ' + (active ? 'text-[#0F1B2D] bg-[#E6E2DA]' : '')}>
+                        <span>{column.label}</span>
+                        <Indicator aria-hidden="true" className={'w-3.5 h-3.5 shrink-0 ' + (active ? 'text-[#365B78]' : 'text-[#64748B]')} />
+                      </button>
+                    </th>;
+                  })}</tr>
+                </thead>
                 <tbody>
                   {sorted.map(row => {
                     const r = row.result;

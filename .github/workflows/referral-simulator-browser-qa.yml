@@ -2,7 +2,7 @@
 name: Referral simulator browser QA
 on:
   push:
-    branches: [feat/admin-referral-simulator-issue-4]
+    branches: [feat/admin-referral-simulator-issue-4, feat/referral-simulator-sorting]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,6 +19,8 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
       - name: Set up isolated browser dependency
         run: |

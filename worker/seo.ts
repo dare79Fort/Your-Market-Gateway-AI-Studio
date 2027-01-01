@@ -120,8 +120,8 @@ export async function resolvePublicPage(path: string, db?: YmgAsyncDb): Promise<
     const r = await db.get<Row>('SELECT name, description, ownership_distinction, how_it_works, principal_risks, regulatory_considerations FROM financial_products WHERE slug=?', slug);
     return r ? page(r.name, text(r.description) || `${r.name}: mechanics, risks and regulation.`, fields(r, [['How it works','how_it_works'], ['Ownership','ownership_distinction'], ['Principal risks','principal_risks'], ['Regulatory considerations','regulatory_considerations']]), [['/products','Financial products']]) : null;
   }
-  const r = await db.get<Row>("SELECT title, summary, category, body_markdown FROM education_articles WHERE slug=? AND publication_status='published'", slug);
-  return r ? { ...page(r.title, r.summary, fields(r, [['Category','category']]), [['/education','Education centre']]), articleMarkdown: r.body_markdown } : null;
+  const r = await db.get<Row>("SELECT title, summary, category, author_name, body_markdown FROM education_articles WHERE slug=? AND publication_status='published'", slug);
+  return r ? { ...page(r.title, r.summary, fields(r, [['Category','category'], ['Author','author_name']]), [['/education','Education centre']]), articleMarkdown: r.body_markdown } : null;
 }
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch]!);

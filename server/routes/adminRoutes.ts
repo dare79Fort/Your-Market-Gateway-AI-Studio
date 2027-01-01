@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
+import { YMG_EDITORIAL_BYLINE } from '../../shared/education/byline.ts';
 import { createDatabaseBackup } from '../db/schema.ts';
 import {
   createAuthMiddleware,
@@ -1217,7 +1218,7 @@ export function createAdminRouter(db: Database.Database): Router {
         parsed.data.body_markdown,
         parsed.data.reading_time_minutes,
         parsed.data.publication_status,
-        req.admin!.displayName
+        YMG_EDITORIAL_BYLINE
       );
     const id = Number(info.lastInsertRowid);
     recordAuditLog(db, req.admin!, 'CREATE_ARTICLE', 'education_articles', id, { slug, status: parsed.data.publication_status });
@@ -1230,10 +1231,15 @@ export function createAdminRouter(db: Database.Database): Router {
       publication_status: z.enum(['draft', 'published', 'archived']).optional(),
       title: z.string().min(5).max(180).optional(),
       summary: z.string().min(10).max(600).optional(),
+      author_name: z.literal(YMG_EDITORIAL_BYLINE).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid article update.' });
+      return;
+    }
+    if (parsed.data.author_name !== undefined && !db.prepare('SELECT id FROM education_articles WHERE id = ?').get(id)) {
+      res.status(404).json({ error: 'Educational article not found.' });
       return;
     }
     const updates: string[] = [];

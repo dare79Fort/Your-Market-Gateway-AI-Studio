@@ -538,3 +538,78 @@ function extractEducationAnchors(html: string): string[][] {
   const body = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/)?.[1] || '';
   return [...body.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(match => [match[1], match[2]]);
 }
+
+test('Education CMS: editorial public byline is separate from the administrator audit actor', async () => {
+  const login = await callWorker('/api/admin/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'owner@yourmarketgateway.com',
+      password: 'CloudflareWorkerStrongPass!2026',
+    }),
+  });
+  assert.equal(login.status, 200);
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + login.json.token };
+  const input = {
+    title: 'Test editorial attribution',
+    category: 'Regulatory Awareness',
+    summary: 'Test educational byline and audit attribution.',
+    body_markdown: 'See [broker directory](/brokers) for research.',
+    publication_status: 'published',
+  };
+  const created = await callWorker('/api/admin/education', {
+    method: 'POST', headers, body: JSON.stringify(input),
+  });
+  assert.equal(created.status, 201);
+  const { id, slug } = created.json;
+  const expected = 'YMG Editorial Research Team';
+  const detail = '/api/public/education/' + slug;
+  const readRow = () => sqliteDb.prepare('SELECT * FROM education_articles WHERE id = ?').get(id) as Record<string, unknown>;
+  try {
+    assert.equal(readRow().author_name, expected);
+    const creationAudit = sqliteDb.prepare("SELECT actor_email,actor_role FROM audit_logs WHERE action='CREATE_ARTICLE' AND target_type='education_articles' AND target_id=?").get(String(id)) as Record<string, unknown>;
+    assert.equal(creationAudit.actor_email, 'owner@yourmarketgateway.com');
+    assert.equal(creationAudit.actor_role, 'super_admin');
+    assert.equal((await callWorker(detail)).json.article.author_name, expected);
+    const list = await callWorker('/api/public/education');
+    assert.equal(list.json.articles.find((a: any) => a.id === id).author_name, expected);
+    const initialHtml = await callWorker('/education/' + slug);
+    assert.ok(initialHtml.text.includes(expected));
+
+    // Simulate an existing legacy record created before the correction.
+    sqliteDb.prepare("UPDATE education_articles SET author_name='Legacy publisher name' WHERE id=?").run(id);
+    const before = readRow();
+    const endpoint = '/api/admin/education/' + id;
+    const denied = await callWorker(endpoint, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ author_name: expected }),
+    });
+    assert.equal(denied.status, 401);
+    const rejected = await callWorker(endpoint, {
+      method: 'PATCH', headers, body: JSON.stringify({ author_name: 'Unverified external author' }),
+    });
+    assert.equal(rejected.status, 400);
+    assert.deepEqual(readRow(), before);
+
+    const patched = await callWorker(endpoint, {
+      method: 'PATCH', headers, body: JSON.stringify({ author_name: expected }),
+    });
+    assert.equal(patched.status, 200);
+    const after = readRow();
+    assert.equal(after.author_name, expected);
+    assert.deepEqual({ ...after, author_name: before.author_name, updated_at: before.updated_at }, before);
+    const updateAudit = sqliteDb.prepare("SELECT actor_email,actor_role,details_json FROM audit_logs WHERE action='UPDATE_ARTICLE' AND target_type='education_articles' AND target_id=? ORDER BY id DESC LIMIT 1").get(String(id)) as Record<string, string>;
+    assert.equal(updateAudit.actor_email, 'owner@yourmarketgateway.com');
+    assert.equal(updateAudit.actor_role, 'super_admin');
+    assert.deepEqual(JSON.parse(updateAudit.details_json), { author_name: expected });
+    assert.equal((await callWorker(detail)).json.article.author_name, expected);
+    assert.ok((await callWorker('/education/' + slug)).text.includes(expected));
+    assert.ok((await callWorker('/sitemap.xml')).text.includes('/education/' + slug));
+    const missing = await callWorker('/api/admin/education/999999', {
+      method: 'PATCH', headers, body: JSON.stringify({ author_name: expected }),
+    });
+    assert.equal(missing.status, 404);
+  } finally {
+    sqliteDb.prepare('DELETE FROM education_articles WHERE id=?').run(id);
+    sqliteDb.prepare("DELETE FROM audit_logs WHERE target_type='education_articles' AND target_id=?").run(String(id));
+  }
+});

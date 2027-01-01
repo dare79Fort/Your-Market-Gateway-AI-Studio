@@ -1,3 +1,4 @@
+import { EDUCATION_CATEGORY_SQL, educationCategoryLabel } from '../shared/education/categories.ts';
 import { CANONICAL_ORIGIN } from '../shared/seo/urls.ts';
 import { STATIC_SITEMAP_PATHS } from './seo.ts';
 import { z } from 'zod';
@@ -154,10 +155,11 @@ export async function handlePublicRequest(
           like
         ),
         db.all(
-          `SELECT slug, title, category, content_type, reading_time_minutes
+          `SELECT slug, title, ${EDUCATION_CATEGORY_SQL} AS category, content_type, reading_time_minutes
            FROM education_articles
-           WHERE publication_status = 'published' AND (title LIKE ? OR summary LIKE ? OR category LIKE ?)
+           WHERE publication_status = 'published' AND (title LIKE ? OR summary LIKE ? OR category LIKE ? OR ${EDUCATION_CATEGORY_SQL} LIKE ?)
            LIMIT 6`,
+          like,
           like,
           like,
           like
@@ -1052,11 +1054,11 @@ export async function handlePublicRequest(
     const category = (url.searchParams.get('category') || '').trim();
     const type = (url.searchParams.get('type') || '').trim();
     let sql =
-      "SELECT id, slug, title, category, content_type, summary, reading_time_minutes, key_takeaways_json, author_name, published_at FROM education_articles WHERE publication_status = 'published'";
+      `SELECT id, slug, title, ${EDUCATION_CATEGORY_SQL} AS category, content_type, summary, reading_time_minutes, key_takeaways_json, author_name, published_at FROM education_articles WHERE publication_status = 'published'`;
     const params: string[] = [];
     if (category) {
-      sql += ' AND category = ?';
-      params.push(category);
+      sql += ` AND ${EDUCATION_CATEGORY_SQL} = ?`;
+      params.push(educationCategoryLabel(category));
     }
     if (type) {
       sql += ' AND content_type = ?';
@@ -1084,12 +1086,13 @@ export async function handlePublicRequest(
       return jsonResponse({ error: 'Educational article not found.' }, 404);
     }
     const related = await db.all(
-      "SELECT slug, title, category, reading_time_minutes FROM education_articles WHERE publication_status = 'published' AND slug != ? LIMIT 3",
+      `SELECT slug, title, ${EDUCATION_CATEGORY_SQL} AS category, reading_time_minutes FROM education_articles WHERE publication_status = 'published' AND slug != ? LIMIT 3`,
       article.slug
     );
     return jsonResponse({
       article: {
         ...article,
+        category: educationCategoryLabel(article.category),
         key_takeaways: parseJsonArray<string>(article.key_takeaways_json),
       },
       related,

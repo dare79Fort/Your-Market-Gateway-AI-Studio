@@ -613,3 +613,105 @@ test('Education CMS: editorial public byline is separate from the administrator 
     sqliteDb.prepare("DELETE FROM audit_logs WHERE target_type='education_articles' AND target_id=?").run(String(id));
   }
 });
+
+test('Education topics: all nine launch articles are grouped; format filters, legacy aliases, drafts and SEO agree', async () => {
+  const insert = sqliteDb.prepare("INSERT INTO education_articles (slug,title,summary,category,content_type,body_markdown,publication_status) VALUES (?,?,?,?,?,?,?)");
+  const fca = 'test-fca-launch-guide';
+  const platformDraft = 'test-unpublished-platform-guide';
+  const archived = 'test-archived-platform-guide';
+  const insertFixture = (slug: string, category: string, status: string) =>
+    insert.run(slug, slug, 'Test educational copy.', category, 'guide', 'Test body.', status);
+  insertFixture(fca, 'Regulatory Awareness', 'published');
+  insertFixture(platformDraft, 'Platform Literacy', 'draft');
+  insertFixture(archived, 'Platform Literacy', 'archived');
+  const before = sqliteDb.prepare('SELECT * FROM education_articles ORDER BY id').all();
+  try {
+    const expected = {
+      'Regulation & Safety': ['why-your-brokers-legal-entity-matters', fca],
+      'Product Mechanics': ['understanding-cfds-vs-underlying-asset-ownership', 'forex-margin-leverage-and-stop-out-mechanics'],
+      'Risk Management': ['risk-management-and-position-sizing-fundamentals'],
+      'Trading Costs': ['trading-costs-spreads-commissions-and-swaps'],
+      'Platform Literacy': [],
+      'Trader Protection': ['how-to-verify-a-broker-licence-on-official-registers', 'investor-compensation-schemes-compared-globally', 'spotting-scam-brokers-and-recovery-room-frauds'],
+    };
+    const slugs = (articles: any[]) => articles.map(a => a.slug).sort();
+    const all = await callWorker('/api/public/education');
+    assert.equal(all.status, 200);
+    assert.deepEqual(slugs(all.json.articles), Object.values(expected).flat().sort());
+    for (const [category, expectedSlugs] of Object.entries(expected)) {
+      const route = '/api/public/education?category=' + encodeURIComponent(category);
+      const result = await callWorker(route);
+      assert.equal(result.status, 200);
+      assert.deepEqual(slugs(result.json.articles), [...expectedSlugs].sort(), category);
+      assert.ok(result.json.articles.every((a: any) => a.category === category));
+      for (const type of ['guide', 'article', 'tutorial', 'protection']) {
+        const filtered = await callWorker(route + '&type=' + type);
+        assert.deepEqual(slugs(filtered.json.articles), slugs(all.json.articles.filter((a: any) => a.category === category && a.content_type === type)));
+      }
+    }
+    const alias = await callWorker('/api/public/education?category=regulatory%20awareness');
+    assert.deepEqual(slugs(alias.json.articles), expected['Regulation & Safety'].slice().sort());
+    const unknown = await callWorker('/api/public/education?category=' + encodeURIComponent("' OR 1=1 --"));
+    assert.deepEqual(unknown.json.articles, []);
+    const detail = await callWorker('/api/public/education/' + fca);
+    assert.equal(detail.json.article.category, 'Regulation & Safety');
+    assert.ok(detail.json.related.every((a: any) => Object.keys(expected).includes(a.category)));
+    assert.ok((await callWorker('/education/' + fca)).text.includes('Regulation &amp; Safety'));
+    const search = await callWorker('/api/public/search?q=' + encodeURIComponent('Product Mechanics'));
+    assert.deepEqual(slugs(search.json.articles), expected['Product Mechanics'].slice().sort());
+    assert.deepEqual(sqliteDb.prepare('SELECT * FROM education_articles ORDER BY id').all(), before, 'Read-time grouping must not modify records');
+  } finally {
+    sqliteDb.prepare('DELETE FROM education_articles WHERE slug IN (?, ?, ?)').run(fca, platformDraft, archived);
+  }
+});
+
+test('Education CMS: validates topics, preserves editorial metadata and supports authorised reclassification', async () => {
+  const login = await callWorker('/api/admin/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'owner@yourmarketgateway.com', password: 'CloudflareWorkerStrongPass!2026' }),
+  });
+  assert.equal(login.status, 200);
+  const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + login.json.token };
+  const input = {
+    title: 'Test searchable platform literacy',
+    summary: 'Test platform education material.',
+    body_markdown: 'This is a platform literacy test article.',
+    publication_status: 'published',
+    content_type: 'tutorial',
+    category: 'Platform Literacy',
+  };
+  const create = (data: object) => callWorker('/api/admin/education', { method: 'POST', headers, body: JSON.stringify(data) });
+  const bad = await create({ ...input, category: 'Invented category' });
+  assert.equal(bad.status, 400);
+  const created = await create(input);
+  assert.equal(created.status, 201);
+  const { id, slug } = created.json;
+  const readRow = () => sqliteDb.prepare('SELECT * FROM education_articles WHERE id=?').get(id) as Record<string, unknown>;
+  const patch = (category: string, authenticated = true) => callWorker('/api/admin/education/' + id, {
+    method: 'PATCH', headers: authenticated ? headers : { 'Content-Type': 'application/json' }, body: JSON.stringify({ category }),
+  });
+  try {
+    const platform = await callWorker('/api/public/education?category=Platform%20Literacy&type=tutorial');
+    assert.ok(platform.json.articles.some((a: any) => a.slug === slug));
+    const before = readRow();
+    assert.equal(before.category, 'Platform Literacy');
+    assert.equal((await patch('Risk Management', false)).status, 401);
+    assert.equal((await patch('Invented category')).status, 400);
+    assert.deepEqual(readRow(), before);
+    assert.equal((await patch('Forex Education')).status, 200); // accepted legacy alias, stored canonical
+    const after = readRow();
+    assert.equal(after.category, 'Product Mechanics');
+    assert.deepEqual({ ...after, category: before.category, updated_at: before.updated_at }, before);
+    const updated = await callWorker('/api/public/education?category=Product%20Mechanics&type=tutorial');
+    assert.ok(updated.json.articles.some((a: any) => a.slug === slug));
+    const old = await callWorker('/api/public/education?category=Platform%20Literacy');
+    assert.ok(!old.json.articles.some((a: any) => a.slug === slug));
+    const audit = sqliteDb.prepare("SELECT actor_email,details_json FROM audit_logs WHERE action='UPDATE_ARTICLE' AND target_type='education_articles' AND target_id=? ORDER BY id DESC LIMIT 1").get(String(id)) as Record<string,string>;
+    assert.equal(audit.actor_email, 'owner@yourmarketgateway.com');
+    assert.deepEqual(JSON.parse(audit.details_json), { category: 'Product Mechanics' });
+  } finally {
+    sqliteDb.prepare('DELETE FROM education_articles WHERE id=?').run(id);
+    sqliteDb.prepare("DELETE FROM audit_logs WHERE target_type='education_articles' AND target_id=?").run(String(id));
+  }
+});

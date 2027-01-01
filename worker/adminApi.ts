@@ -1,3 +1,4 @@
+import { EDUCATION_CATEGORIES, normalizeEducationCategory } from '../shared/education/categories.ts';
 import { z } from 'zod';
 import { YMG_EDITORIAL_BYLINE } from '../shared/education/byline.ts';
 import type { WorkerEnv, YmgAsyncDb } from './db.ts';
@@ -1324,7 +1325,7 @@ export async function handleAdminRequest(
     if (denied) return denied;
     const schema = z.object({
       title: z.string().trim().min(5).max(180),
-      category: z.string().trim().min(2).max(80),
+      category: z.preprocess(normalizeEducationCategory, z.enum(EDUCATION_CATEGORIES)),
       content_type: z.enum(['article', 'guide', 'tutorial', 'protection']).default('article'),
       summary: z.string().trim().min(10).max(600),
       body_markdown: z.string().trim().min(20).max(20000),
@@ -1369,14 +1370,15 @@ export async function handleAdminRequest(
       title: z.string().min(5).max(180).optional(),
       summary: z.string().min(10).max(600).optional(),
       author_name: z.literal(YMG_EDITORIAL_BYLINE).optional(),
+      category: z.preprocess(normalizeEducationCategory, z.enum(EDUCATION_CATEGORIES)).optional(),
     });
     const parsed = schema.safeParse(await readJsonBody(request));
     if (!parsed.success) return adminJson({ error: 'Invalid article update.' }, 400);
 
-    if (parsed.data.author_name !== undefined && !await db.get('SELECT id FROM education_articles WHERE id = ?', id)) {
+    if ((parsed.data.author_name !== undefined || parsed.data.category !== undefined) && !await db.get('SELECT id FROM education_articles WHERE id = ?', id)) {
       return adminJson({ error: 'Educational article not found.' }, 404);
     }
-    const cols: Array<keyof typeof parsed.data> = ['publication_status', 'title', 'summary', 'author_name'];
+    const cols: Array<keyof typeof parsed.data> = ['publication_status', 'title', 'summary', 'author_name', 'category'];
     const updates: string[] = [];
     const values: unknown[] = [];
     for (const c of cols) {

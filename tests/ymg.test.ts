@@ -551,3 +551,44 @@ test('7. Visitor location detection resolves default jurisdiction via edge heade
   assert.equal(fallback.json.source, 'default');
 });
 
+
+test('Express education API: legacy topic grouping and canonical CMS writes match the Worker', async () => {
+  const expectedCounts = { 'Regulation & Safety': 1, 'Product Mechanics': 2, 'Risk Management': 1, 'Trading Costs': 1, 'Platform Literacy': 0, 'Trader Protection': 3 };
+  for (const [category, count] of Object.entries(expectedCounts)) {
+    const filter = '/api/public/education?category=' + encodeURIComponent(category);
+    const result = await reqJson(filter);
+    assert.equal(result.status, 200);
+    assert.equal(result.json.articles.length, count, category);
+    assert.ok(result.json.articles.every((a: any) => a.category === category));
+    const guide = await reqJson(filter + '&type=guide');
+    assert.deepEqual(guide.json.articles, result.json.articles.filter((a: any) => a.content_type === 'guide'));
+  }
+  const legacy = await reqJson('/api/public/education?category=Consumer%20Protection');
+  assert.equal(legacy.json.articles.length, 3);
+  const search = await reqJson('/api/public/search?q=Product%20Mechanics');
+  assert.equal(search.json.articles.length, 2);
+  const input = { title: 'Express topic test', category: 'Regulatory Awareness', summary: 'An educational sample for tests.', body_markdown: 'Content to test category normalisation.', publication_status: 'draft' };
+  const create = (body: object) => reqJson('/api/admin/education', { method: 'POST', token: superAdminToken, body });
+  assert.equal((await create({ ...input, category: 'Unsupported topic' })).status, 400);
+  const created = await create(input);
+  assert.equal(created.status, 201);
+  const { id, slug } = created.json;
+  const row = () => dbInstance.prepare('SELECT * FROM education_articles WHERE id=?').get(id) as Record<string, unknown>;
+  const patch = (category: string) => reqJson('/api/admin/education/' + id, { method: 'PATCH', token: superAdminToken, body: {category} });
+  try {
+    const before = row();
+    assert.equal(before.category, 'Regulation & Safety');
+    assert.equal((await patch('Unsupported topic')).status, 400);
+    assert.deepEqual(row(), before);
+    assert.equal((await patch('Platform Literacy')).status, 200);
+    const after = row();
+    assert.equal(after.category, 'Platform Literacy');
+    assert.deepEqual({ ...after, category: before.category, updated_at: before.updated_at }, before);
+    assert.equal((await reqJson('/api/public/education/' + slug)).status, 404);
+    const platform = await reqJson('/api/public/education?category=Platform%20Literacy');
+    assert.equal(platform.json.articles.length, 0);
+  } finally {
+    dbInstance.prepare('DELETE FROM education_articles WHERE id=?').run(id);
+    dbInstance.prepare("DELETE FROM audit_logs WHERE target_type='education_articles' AND target_id=?").run(String(id));
+  }
+});

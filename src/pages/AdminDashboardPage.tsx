@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { YMG_EDITORIAL_BYLINE } from '../../shared/education/byline.ts';
 import { BrokerLogo } from '../components/BrokerLogo';
 import {
   AlertOctagon,
@@ -1372,7 +1373,31 @@ export function AdminDashboardPage() {
                         <p className="text-xs font-mono text-[#5B6472]">
                           {a.category} · {a.content_type} · /{a.slug}
                         </p>
+                        <p className="text-xs text-[#5B6472] mt-1">Public byline: {a.author_name}</p>
                       </div>
+                      {a.author_name !== YMG_EDITORIAL_BYLINE && adminUser && ['super_admin', 'editor'].includes(adminUser.role) && (
+                        <button
+                          type="button"
+                          disabled={loadingData}
+                          onClick={async () => {
+                            try {
+                              await apiSend(
+                                `/api/admin/education/${a.id}`,
+                                'PATCH',
+                                { author_name: YMG_EDITORIAL_BYLINE },
+                                adminToken
+                              );
+                              notify('ok', 'Public editorial byline updated.');
+                              loadTab('education');
+                            } catch (err: any) {
+                              notify('err', err.message);
+                            }
+                          }}
+                          className="border border-[#D7D2C8] px-2 py-1 text-xs text-[#1A4B84] hover:underline disabled:opacity-50"
+                        >
+                          Use editorial byline
+                        </button>
+                      )}
                       <select
                         value={a.publication_status}
                         onChange={async (e) => {
@@ -1423,6 +1448,7 @@ export function AdminDashboardPage() {
                 className="bg-white border border-[#E6E2DA] p-6 space-y-3"
               >
                 <h3 className="font-serif text-lg text-[#0F1B2D]">Publish New Educational Guide</h3>
+                <p className="text-xs text-[#5B6472]">Public byline: {YMG_EDITORIAL_BYLINE}. Your administrator identity is retained in the audit trail.</p>
                 <input
                   type="text"
                   required

@@ -1,3 +1,4 @@
+import { EDUCATION_CATEGORIES, normalizeEducationCategory } from '../../shared/education/categories.ts';
 import { Router } from 'express';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
@@ -1186,7 +1187,7 @@ export function createAdminRouter(db: Database.Database): Router {
   router.post('/api/admin/education', requireRole('editor', 'researcher'), (req, res) => {
     const schema = z.object({
       title: z.string().trim().min(5).max(180),
-      category: z.string().trim().min(2).max(80),
+      category: z.preprocess(normalizeEducationCategory, z.enum(EDUCATION_CATEGORIES)),
       content_type: z.enum(['article', 'guide', 'tutorial', 'protection']).default('article'),
       summary: z.string().trim().min(10).max(600),
       body_markdown: z.string().trim().min(20).max(20000),
@@ -1232,13 +1233,14 @@ export function createAdminRouter(db: Database.Database): Router {
       title: z.string().min(5).max(180).optional(),
       summary: z.string().min(10).max(600).optional(),
       author_name: z.literal(YMG_EDITORIAL_BYLINE).optional(),
+      category: z.preprocess(normalizeEducationCategory, z.enum(EDUCATION_CATEGORIES)).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid article update.' });
       return;
     }
-    if (parsed.data.author_name !== undefined && !db.prepare('SELECT id FROM education_articles WHERE id = ?').get(id)) {
+    if ((parsed.data.author_name !== undefined || parsed.data.category !== undefined) && !db.prepare('SELECT id FROM education_articles WHERE id = ?').get(id)) {
       res.status(404).json({ error: 'Educational article not found.' });
       return;
     }

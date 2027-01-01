@@ -1,3 +1,4 @@
+import { EDUCATION_CATEGORIES } from '../../shared/education/categories.ts';
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -61,25 +62,19 @@ export function EducationCentrePage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let current = true;
     const params = new URLSearchParams();
     if (category) params.set('category', category);
     if (contentType) params.set('type', contentType);
     setLoading(true);
     apiGet<{ articles?: ArticleSummary[] }>(`/api/public/education?${params.toString()}`)
-      .then((res) => setArticles(asArray(res?.articles)))
-      .catch(() => setArticles([]))
-      .finally(() => setLoading(false));
+      .then((res) => { if (current) setArticles(asArray(res?.articles)); })
+      .catch(() => { if (current) setArticles([]); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [category, contentType]);
 
-  const categories = [
-    '',
-    'Regulation & Safety',
-    'Product Mechanics',
-    'Risk Management',
-    'Trading Costs',
-    'Platform Literacy',
-    'Trader Protection',
-  ];
+  const categories = ['', ...EDUCATION_CATEGORIES];
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -127,6 +122,7 @@ export function EducationCentrePage() {
               key={cat || 'all'}
               type="button"
               onClick={() => setCategory(cat)}
+              aria-pressed={category === cat}
               className={`pb-1 transition-colors cursor-pointer ${
                 category === cat
                   ? 'text-[#101D30] font-semibold border-b-2 border-[#C4A269]'

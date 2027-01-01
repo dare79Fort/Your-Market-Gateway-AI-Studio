@@ -1,3 +1,4 @@
+import { educationCategoryLabel } from '../shared/education/categories.ts';
 import { CANONICAL_ORIGIN, canonicalPath, canonicalUrl } from '../shared/seo/urls.ts';
 import { TOOL_CATALOG, getToolBySlug } from '../shared/tools/catalog.ts';
 import { getToolGuideBySlug } from '../shared/tools/guides/index.ts';
@@ -121,7 +122,7 @@ export async function resolvePublicPage(path: string, db?: YmgAsyncDb): Promise<
     return r ? page(r.name, text(r.description) || `${r.name}: mechanics, risks and regulation.`, fields(r, [['How it works','how_it_works'], ['Ownership','ownership_distinction'], ['Principal risks','principal_risks'], ['Regulatory considerations','regulatory_considerations']]), [['/products','Financial products']]) : null;
   }
   const r = await db.get<Row>("SELECT title, summary, category, author_name, body_markdown FROM education_articles WHERE slug=? AND publication_status='published'", slug);
-  return r ? { ...page(r.title, r.summary, fields(r, [['Category','category'], ['Author','author_name']]), [['/education','Education centre']]), articleMarkdown: r.body_markdown } : null;
+  return r ? { ...page(r.title, r.summary, fields({ ...r, category: educationCategoryLabel(r.category) }, [['Category','category'], ['Author','author_name']]), [['/education','Education centre']]), articleMarkdown: r.body_markdown } : null;
 }
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch]!);

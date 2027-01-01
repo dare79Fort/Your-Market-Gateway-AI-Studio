@@ -1,3 +1,4 @@
+import { EDUCATION_CATEGORIES, educationCategoryLabel } from '../../shared/education/categories.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { YMG_EDITORIAL_BYLINE } from '../../shared/education/byline.ts';
@@ -149,7 +150,7 @@ export function AdminDashboardPage() {
   });
   const [newArticle, setNewArticle] = useState({
     title: '',
-    category: 'Regulation & Safety',
+    category: EDUCATION_CATEGORIES[0] as string,
     content_type: 'guide',
     summary: '',
     body_markdown: '',
@@ -1371,10 +1372,37 @@ export function AdminDashboardPage() {
                       <div>
                         <p className="text-sm font-medium text-[#0F1B2D]">{a.title}</p>
                         <p className="text-xs font-mono text-[#5B6472]">
-                          {a.category} · {a.content_type} · /{a.slug}
+                          {educationCategoryLabel(a.category)} · {a.content_type} · /{a.slug}
                         </p>
                         <p className="text-xs text-[#5B6472] mt-1">Public byline: {a.author_name}</p>
                       </div>
+                      {adminUser && ['super_admin', 'editor'].includes(adminUser.role) && (
+                        <select
+                          aria-label={`Category for ${a.title}`}
+                          value={educationCategoryLabel(a.category)}
+                          disabled={loadingData}
+                          onChange={async (e) => {
+                            try {
+                              await apiSend(
+                                `/api/admin/education/${a.id}`,
+                                'PATCH',
+                                { category: e.target.value },
+                                adminToken
+                              );
+                              notify('ok', 'Educational article category updated.');
+                              loadTab('education');
+                            } catch (err: any) {
+                              notify('err', err.message);
+                            }
+                          }}
+                          className="border border-[#D7D2C8] bg-white px-2 py-1 text-xs"
+                        >
+                          {!EDUCATION_CATEGORIES.some(cat => cat === educationCategoryLabel(a.category)) && (
+                            <option value={a.category} disabled>{a.category} (legacy — select category)</option>
+                          )}
+                          {EDUCATION_CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                        </select>
+                      )}
                       {a.author_name !== YMG_EDITORIAL_BYLINE && adminUser && ['super_admin', 'editor'].includes(adminUser.role) && (
                         <button
                           type="button"
@@ -1433,7 +1461,7 @@ export function AdminDashboardPage() {
                     notify('ok', 'Educational article created.');
                     setNewArticle({
                       title: '',
-                      category: 'Regulation & Safety',
+                      category: EDUCATION_CATEGORIES[0],
                       content_type: 'guide',
                       summary: '',
                       body_markdown: '',
@@ -1459,14 +1487,15 @@ export function AdminDashboardPage() {
                   className="w-full border border-[#D7D2C8] px-3 py-1.5 text-sm"
                 />
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    type="text"
+                  <select
                     required
-                    placeholder="Category"
+                    aria-label="Article category"
                     value={newArticle.category}
                     onChange={(e) => setNewArticle({ ...newArticle, category: e.target.value })}
-                    className="border border-[#D7D2C8] px-3 py-1.5 text-sm"
-                  />
+                    className="border border-[#D7D2C8] bg-white px-3 py-1.5 text-sm"
+                  >
+                    {EDUCATION_CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                  </select>
                   <select
                     value={newArticle.content_type}
                     onChange={(e) => setNewArticle({ ...newArticle, content_type: e.target.value })}

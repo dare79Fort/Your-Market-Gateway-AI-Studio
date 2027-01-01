@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -14,6 +14,7 @@ import { apiGet, asArray, YMG_IMAGES } from '../lib/api';
 import { usePageMeta } from '../context/YmgContext';
 import { trackEvent } from '../lib/analytics';
 import { EditorialImage } from '../components/EditorialImage';
+import { SafeArticleBody } from '../components/SafeArticleBody';
 
 interface ArticleSummary {
   id: number;
@@ -46,65 +47,6 @@ interface FaqItem {
   category: string;
   question: string;
   answer: string;
-}
-
-function renderInlineBold(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, idx) => {
-    if (part.startsWith('**') && part.endsWith('**')) {
-      return (
-        <strong key={idx} className="font-semibold text-[#101D30]">
-          {part.slice(2, -2)}
-        </strong>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-}
-
-function SafeArticleBody({ markdown }: { markdown: string }) {
-  const blocks = useMemo(() => markdown.split(/\n\n+/).map((b) => b.trim()).filter(Boolean), [markdown]);
-
-  return (
-    <div className="space-y-5 text-[15px] leading-relaxed text-[#334155]">
-      {blocks.map((block, idx) => {
-        if (block.startsWith('### ')) {
-          return (
-            <h3 key={idx} className="font-serif text-xl font-medium text-[#101D30] pt-3">
-              {block.slice(4)}
-            </h3>
-          );
-        }
-        if (block.startsWith('## ')) {
-          return (
-            <h2 key={idx} className="font-serif text-2xl font-medium text-[#101D30] pt-4 border-t border-[#E2DDD3]">
-              {block.slice(3)}
-            </h2>
-          );
-        }
-        const lines = block.split('\n');
-        if (lines.every((l) => l.trim().startsWith('- ') || l.trim().startsWith('* '))) {
-          return (
-            <ul key={idx} className="space-y-2.5 pl-5 list-disc marker:text-[#365B78]">
-              {lines.map((line, i) => (
-                <li key={i}>{renderInlineBold(line.trim().slice(2))}</li>
-              ))}
-            </ul>
-          );
-        }
-        if (lines.every((l) => /^\d+\.\s/.test(l.trim()))) {
-          return (
-            <ol key={idx} className="space-y-2.5 pl-5 list-decimal marker:text-[#365B78] marker:font-mono marker:text-xs">
-              {lines.map((line, i) => (
-                <li key={i}>{renderInlineBold(line.trim().replace(/^\d+\.\s/, ''))}</li>
-              ))}
-            </ol>
-          );
-        }
-        return <p key={idx}>{renderInlineBold(block)}</p>;
-      })}
-    </div>
-  );
 }
 
 export function EducationCentrePage() {

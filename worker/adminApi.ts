@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { YMG_EDITORIAL_BYLINE } from '../shared/education/byline.ts';
 import type { WorkerEnv, YmgAsyncDb } from './db.ts';
 import {
   authenticateRequest,
@@ -1349,7 +1350,7 @@ export async function handleAdminRequest(
       parsed.data.body_markdown,
       parsed.data.reading_time_minutes,
       parsed.data.publication_status,
-      admin.displayName
+      YMG_EDITORIAL_BYLINE
     );
     await recordAuditLog(db, admin, 'CREATE_ARTICLE', 'education_articles', info.lastInsertRowid, {
       slug,
@@ -1367,11 +1368,15 @@ export async function handleAdminRequest(
       publication_status: z.enum(['draft', 'published', 'archived']).optional(),
       title: z.string().min(5).max(180).optional(),
       summary: z.string().min(10).max(600).optional(),
+      author_name: z.literal(YMG_EDITORIAL_BYLINE).optional(),
     });
     const parsed = schema.safeParse(await readJsonBody(request));
     if (!parsed.success) return adminJson({ error: 'Invalid article update.' }, 400);
 
-    const cols: Array<keyof typeof parsed.data> = ['publication_status', 'title', 'summary'];
+    if (parsed.data.author_name !== undefined && !await db.get('SELECT id FROM education_articles WHERE id = ?', id)) {
+      return adminJson({ error: 'Educational article not found.' }, 404);
+    }
+    const cols: Array<keyof typeof parsed.data> = ['publication_status', 'title', 'summary', 'author_name'];
     const updates: string[] = [];
     const values: unknown[] = [];
     for (const c of cols) {

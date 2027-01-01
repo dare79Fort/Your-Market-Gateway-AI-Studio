@@ -2,11 +2,13 @@ import { CANONICAL_ORIGIN, canonicalPath, canonicalUrl } from '../shared/seo/url
 import { TOOL_CATALOG, getToolBySlug } from '../shared/tools/catalog.ts';
 import { getToolGuideBySlug } from '../shared/tools/guides/index.ts';
 import type { YmgAsyncDb } from './db.ts';
+import { parseEducationMarkdown, type EducationInline } from '../shared/education/markdown.ts';
 
 type Page = {
   title: string;
   description: string;
   sections?: [string, string][];
+  articleMarkdown?: string;
   links?: [string, string][];
   noindex?: boolean;
   redirect?: string;
@@ -119,10 +121,28 @@ export async function resolvePublicPage(path: string, db?: YmgAsyncDb): Promise<
     return r ? page(r.name, text(r.description) || `${r.name}: mechanics, risks and regulation.`, fields(r, [['How it works','how_it_works'], ['Ownership','ownership_distinction'], ['Principal risks','principal_risks'], ['Regulatory considerations','regulatory_considerations']]), [['/products','Financial products']]) : null;
   }
   const r = await db.get<Row>("SELECT title, summary, category, body_markdown FROM education_articles WHERE slug=? AND publication_status='published'", slug);
-  return r ? page(r.title, r.summary, fields(r, [['Category','category'], ['Guide','body_markdown']]), [['/education','Education centre']]) : null;
+  return r ? { ...page(r.title, r.summary, fields(r, [['Category','category']]), [['/education','Education centre']]), articleMarkdown: r.body_markdown } : null;
 }
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch]!);
+}
+function renderEducationInline(tokens: EducationInline[]): string {
+  return tokens.map(token => {
+    if (token.kind === 'strong') return `<strong>${renderEducationInline(token.children)}</strong>`;
+    if (token.kind === 'link') return `<a class="text-[#365B78] underline underline-offset-2 break-words" href="${escapeHtml(token.href)}">${escapeHtml(token.text)}</a>`;
+    return escapeHtml(token.text);
+  }).join('');
+}
+function renderEducationArticle(markdown: string): string {
+  const blocks = parseEducationMarkdown(markdown).map(block => {
+    if (block.kind === 'heading') return `<h${block.level} class="font-semibold mt-4">${renderEducationInline(block.content)}</h${block.level}>`;
+    if (block.kind === 'list') {
+      const tag = block.ordered ? 'ol' : 'ul';
+      return `<${tag} class="pl-5 ${block.ordered ? 'list-decimal' : 'list-disc'}">${block.items.map(item => `<li>${renderEducationInline(item)}</li>`).join('')}</${tag}>`;
+    }
+    return `<p class="whitespace-pre-line">${renderEducationInline(block.content)}</p>`;
+  }).join('');
+  return `<article class="mt-6 space-y-5">${blocks}</article>`;
 }
 // The same first-response HTML is served to visitors and crawlers. React replaces this
 // accessible, research-backed initial content after loading; no crawler detection or hidden text.
@@ -143,6 +163,7 @@ export function renderPublicHtml(template: string, path: string, p: Page | null)
   ].join('\n');
   const main = `<main class="max-w-[1280px] mx-auto px-6 py-12"><h1 class="font-serif text-3xl">${e(p?.title || 'Page Not Found')}</h1><p class="mt-4">${e(description)}</p>` +
     (p?.sections || []).map(([label, value]) => `<section class="mt-6"><h2 class="font-semibold">${e(label)}</h2><p class="whitespace-pre-line">${e(value)}</p></section>`).join('') +
+    (p?.articleMarkdown !== undefined ? renderEducationArticle(p.articleMarkdown) : '') +
     `<nav aria-label="Related resources" class="mt-6"><ul>${(p?.links || [['/','Home']]).map(([href, label]) => `<li><a href="${e(href)}">${e(label)}</a></li>`).join('')}</ul></nav></main>`;
   return template.replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, '')
     .replace(/<meta\b[^>]*(?:name|property)\s*=\s*["'](?:description|og:title|og:description|og:url|twitter:title|twitter:description|robots)["'][^>]*>/gi, '')

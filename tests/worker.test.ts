@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { SafeArticleBody } from '../src/components/SafeArticleBody.tsx';
+import { parseEducationInline, safeEducationHref } from '../shared/education/markdown.ts';
 import worker from '../worker/index.ts';
 import type { D1Database, D1PreparedStatement, WorkerEnv } from '../worker/db.ts';
 
@@ -447,3 +451,90 @@ test('SEO: preserve publication boundaries and escape database text', async () =
     sqliteDb.prepare("UPDATE brokers SET overview=? WHERE slug='pfd-nz'").run(original.overview);
   }
 });
+
+test('SEO: education article links and headings are crawlable without JavaScript; draft remains private', async () => {
+  const slug = 'test-education-markdown-links';
+  const markdown = [
+    '## [UK guide](/countries/united-kingdom)',
+    'Research [FCA guidance](https://www.fca.org.uk/consumers/fca-firm-checker) and **[broker eligibility](https://yourmarketgateway.com/find-a-broker)**.',
+    '### Important checks',
+    '- [Firm register](https://register.fca.org.uk/s/)\n- [Broker directory](/brokers)',
+    '1. [Compare](https://yourmarketgateway.com/compare?one=1&two=2)\n2. [Licence details](/regulators/fca-uk)',
+    '[bad](javascript:alert(1)) [insecure](http://example.com/) [offsite](//example.com/) [credential](https://user:secret@example.com/)',
+    '![image](https://example.com/image.png) [<img src=x onerror=alert(1)>](https://example.com/) <script>alert("x")</script>',
+  ].join('\n\n');
+  const canonical = 'https://yourmarketgateway.com/education/' + slug;
+  sqliteDb.prepare(
+    "INSERT INTO education_articles (slug,title,summary,category,body_markdown,publication_status) VALUES (?,?,?,?,?,?)"
+  ).run(slug, 'Test education links', 'Test educational copy.', 'Regulatory Awareness', markdown, 'draft');
+  try {
+    const draft = await callWorker('/education/' + slug);
+    assert.equal(draft.status, 404);
+    assert.match(draft.headers.get('x-robots-tag') || '', /noindex/);
+    assert.ok(!(await callWorker('/sitemap.xml')).text.includes(canonical));
+    sqliteDb.prepare("UPDATE education_articles SET publication_status='published' WHERE slug=?").run(slug);
+
+    const result = await callWorker('/education/' + slug);
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get('x-robots-tag'), null);
+    assert.ok(result.text.includes(`rel="canonical" href="${canonical}"`));
+    assert.ok((await callWorker('/sitemap.xml')).text.includes(canonical));
+    assert.ok(result.text.includes('<h2'));
+    assert.ok(result.text.includes('<h3'));
+    assert.ok(result.text.includes('<ul'));
+    assert.ok(result.text.includes('<ol'));
+    const anchors = extractEducationAnchors(result.text);
+    assert.deepEqual(anchors, [
+      ['/countries/united-kingdom', 'UK guide'],
+      ['https://www.fca.org.uk/consumers/fca-firm-checker', 'FCA guidance'],
+      ['https://yourmarketgateway.com/find-a-broker', 'broker eligibility'],
+      ['https://register.fca.org.uk/s/', 'Firm register'],
+      ['/brokers', 'Broker directory'],
+      ['https://yourmarketgateway.com/compare?one=1&amp;two=2', 'Compare'],
+      ['/regulators/fca-uk', 'Licence details'],
+      ['https://example.com/', '&lt;img src=x onerror=alert(1)&gt;'],
+    ]);
+    assert.ok(!result.text.includes('<script>alert("x")</script>'));
+    assert.ok(!result.text.includes('<img src=x onerror=alert(1)>'));
+    assert.ok(!result.text.includes('[FCA guidance]('));
+
+    // The same article rendered through the actual React component must expose
+    // the same safe anchor hrefs and labels as the initial public document.
+    const clientHtml = renderToStaticMarkup(createElement(SafeArticleBody, { markdown }));
+    assert.deepEqual(extractEducationAnchors('<article>' + clientHtml + '</article>'), anchors);
+    for (const tag of ['h2', 'h3', 'ul', 'ol', 'strong']) assert.match(clientHtml, new RegExp('<' + tag + '\\b'));
+    assert.ok(!clientHtml.includes('[FCA guidance]('));
+    assert.ok(!clientHtml.includes('<script>alert("x")</script>'));
+    assert.ok(!clientHtml.includes('<img src=x onerror=alert(1)>'));
+  } finally {
+    // This is the isolated SQLite test database, never production.
+    sqliteDb.prepare('DELETE FROM education_articles WHERE slug=?').run(slug);
+  }
+});
+
+test('SEO: education URL validation rejects unsafe and ambiguous destinations', () => {
+  for (const href of [
+    'javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x',
+    '//attacker.example/', '/\\attacker.example/', 'https://user@example.com/',
+    'https://example.com/\nanything', 'https://example.com/a b',
+    'https:///attacker.example', 'https://example.com/"x',
+    'http://example.com/', 'mailto:foo@example.com', 'relative/path',
+    ' https://example.com/', 'https://example.com/\u0000',
+  ]) assert.equal(safeEducationHref(href), null, href);
+  for (const href of [
+    '/brokers', '/education/guide#faq', 'https://yourmarketgateway.com/compare',
+    'https://www.fca.org.uk/consumers/fca-firm-checker', 'https://example.com/wiki/Name_(suffix)',
+    'https://example.com/?a=1&b=2',
+  ]) assert.equal(safeEducationHref(href), href);
+  const malformed = parseEducationInline('An [unfinished](https://example.com and **bold**');
+  assert.ok(malformed.every(token => token.kind !== 'link'));
+  const balanced = parseEducationInline('[Wikipedia](https://example.com/wiki/Name_(suffix))');
+  assert.deepEqual(balanced, [{ kind: 'link', href: 'https://example.com/wiki/Name_(suffix)', text: 'Wikipedia' }]);
+});
+
+// Extract only actual anchors in the article, not site navigation or metadata.
+// Their escaped attribute values and labels should agree across both renderers.
+function extractEducationAnchors(html: string): string[][] {
+  const body = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/)?.[1] || '';
+  return [...body.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(match => [match[1], match[2]]);
+}
